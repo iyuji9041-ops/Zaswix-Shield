@@ -1,0 +1,571 @@
+package com.zaswix.shield.service
+
+import android.app.ForegroundServiceStartNotAllowedException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.zaswix.shield.data.firewall.BlockNetworkMode
+import com.zaswix.shield.data.firewall.FirewallPreferences
+import com.zaswix.shield.data.firewall.FirewallStateStore
+import com.zaswix.shield.data.firewall.currentLocalDayKey
+import com.zaswix.shield.data.firewall.millisUntilNextLocalMidnight
+import java.io.FileInputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+enum class ActiveTransport {
+    NONE,
+    WIFI,
+    MOBILE,
+    OTHER,
+}
+
+/**
+ * Rootless local sinkhole firewall built on Android's [VpnService].
+ *
+ * Selective Routing Optimization:
+ * Calls [VpnService.Builder.addAllowedApplication] ONLY for currently blocked packages.
+ * All unblocked applications bypass the TUN interface completely at the kernel routing
+ * layer, resulting in zero speed throttling and negligible CPU/RAM overhead.
+ */
+class LocalFirewallVpnService : VpnService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val storeWriteMutex = Mutex()
+    private lateinit var stateStore: FirewallStateStore
+
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val physicalNetworks = ConcurrentHashMap<Network, NetworkCapabilities>()
+
+    private var tunInterface: ParcelFileDescriptor? = null
+    private var sinkholeJob: Job? = null
+    private var ruleObserverJob: Job? = null
+    private var midnightResetJob: Job? = null
+
+    @Volatile
+    private var isStopping = false
+    private var lastRoutedPackages: Set<String>? = null
+    private var lastEffectiveCount: Int = -1
+    private var showConflictNoticeInNotif = false
+
+    override fun onCreate() {
+        super.onCreate()
+        stateStore = FirewallStateStore(applicationContext)
+        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        FirewallNotificationHelper.ensureChannels(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopFirewall(updateStore = true)
+                return START_NOT_STICKY
+            }
+
+            ACTION_START, ACTION_RELOAD_RULES, null -> {
+                isStopping = false
+                startForegroundWithNotification(
+                    blockedCount = _activeBlockedCount.value,
+                    droppedPackets = _droppedPacketCount.value,
+                    showConflictNotice = showConflictNoticeInNotif,
+                )
+                ensureNetworkCallbackRegistered()
+                ensureRuleObserverStarted()
+                return START_STICKY
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onRevoke() {
+        // Invoked by Android if the user revokes VPN consent or starts another VPN app.
+        stopFirewall(updateStore = true)
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        stopFirewall(updateStore = false)
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun ensureNetworkCallbackRegistered() {
+        val cm = connectivityManager ?: return
+        if (networkCallback != null) return
+
+        // Seed initial physical transport before callback events arrive.
+        cm.activeNetwork?.let { activeNet ->
+            cm.getNetworkCapabilities(activeNet)?.let { caps ->
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    physicalNetworks[activeNet] = caps
+                }
+            }
+        }
+        _activeTransport.value = resolveActiveTransport()
+
+        // Track underlying non-VPN internet networks so Mobile-only / Wi-Fi-only remains accurate
+        // even while this local VPN TUN is active.
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                cm.getNetworkCapabilities(network)?.let { caps ->
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                        physicalNetworks[network] = caps
+                        _activeTransport.value = resolveActiveTransport()
+                    }
+                }
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    physicalNetworks[network] = networkCapabilities
+                    _activeTransport.value = resolveActiveTransport()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                physicalNetworks.remove(network)
+                _activeTransport.value = resolveActiveTransport()
+            }
+
+            override fun onUnavailable() {
+                physicalNetworks.clear()
+                _activeTransport.value = ActiveTransport.NONE
+            }
+        }
+
+        runCatching {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cm = connectivityManager ?: return
+        val cb = networkCallback ?: return
+        runCatching { cm.unregisterNetworkCallback(cb) }
+        networkCallback = null
+        physicalNetworks.clear()
+        _activeTransport.value = ActiveTransport.NONE
+    }
+
+    private fun resolveActiveTransport(): ActiveTransport {
+        val capsList = physicalNetworks.values
+        return when {
+            capsList.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } -> ActiveTransport.WIFI
+            capsList.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } -> ActiveTransport.MOBILE
+            capsList.isNotEmpty() -> ActiveTransport.OTHER
+            else -> ActiveTransport.NONE
+        }
+    }
+
+    private fun ensureRuleObserverStarted() {
+        if (ruleObserverJob?.isActive == true) return
+        ruleObserverJob = serviceScope.launch {
+            combine(
+                stateStore.state,
+                _activeTransport,
+            ) { prefs, transport -> prefs to transport }
+                .distinctUntilChanged()
+                .collect { (prefs, transport) ->
+                    if (isStopping) return@collect
+
+                    val todayKey = currentLocalDayKey()
+                    if (prefs.quotaBreachActive && prefs.quotaBreachDayKey != todayKey) {
+                        // Breach carried over past local midnight: clear it before applying rules.
+                        stateStore.clearStaleQuotaBreach(todayKey)
+                    }
+
+                    syncMidnightResetTimer(prefs)
+
+                    val effectiveBlocked = prefs.effectiveBlockedPackages(
+                        ownPackageName = packageName,
+                        todayKey = todayKey,
+                    )
+                    val routedPackages = computeRoutedPackages(
+                        effectiveBlocked = effectiveBlocked,
+                        mode = prefs.blockNetworkMode,
+                        transport = transport,
+                    )
+                    val shouldShowConflictNotif = !prefs.vpnConflictNotifShown
+                    showConflictNoticeInNotif = shouldShowConflictNotif
+
+                    // Skip redundant TUN rebuilds when only unrelated preferences changed.
+                    if (
+                        tunInterface != null &&
+                        lastRoutedPackages == routedPackages &&
+                        lastEffectiveCount == effectiveBlocked.size
+                    ) {
+                        return@collect
+                    }
+
+                    val rebuilt = rebuildTunnel(
+                        routedPackages = routedPackages,
+                        effectiveBlockedCount = effectiveBlocked.size,
+                        showConflictNotice = shouldShowConflictNotif,
+                    )
+                    if (rebuilt && shouldShowConflictNotif) {
+                        stateStore.markVpnConflictNotifShown()
+                        showConflictNoticeInNotif = false
+                    }
+                }
+        }
+    }
+
+    private fun syncMidnightResetTimer(prefs: FirewallPreferences) {
+        if (!prefs.isQuotaBreachCurrentlyActive()) {
+            midnightResetJob?.cancel()
+            midnightResetJob = null
+            return
+        }
+        if (midnightResetJob?.isActive == true) return
+
+        // Automatically expire quota-breach blocking at the next local midnight even if
+        // the 15-minute WorkManager job has not yet run.
+        midnightResetJob = serviceScope.launch {
+            delay(millisUntilNextLocalMidnight())
+            stateStore.clearStaleQuotaBreach(currentLocalDayKey())
+        }
+    }
+
+    private fun computeRoutedPackages(
+        effectiveBlocked: Set<String>,
+        mode: BlockNetworkMode,
+        transport: ActiveTransport,
+    ): Set<String> {
+        if (effectiveBlocked.isEmpty()) return emptySet()
+        return when (mode) {
+            BlockNetworkMode.BOTH -> effectiveBlocked
+            BlockNetworkMode.MOBILE_ONLY -> {
+                if (transport == ActiveTransport.MOBILE) effectiveBlocked else emptySet()
+            }
+            BlockNetworkMode.WIFI_ONLY -> {
+                if (transport == ActiveTransport.WIFI) effectiveBlocked else emptySet()
+            }
+        }
+    }
+
+    /**
+     * Reconstructs the local TUN interface leak-free:
+     * builds and establishes the NEW TUN descriptor first, starts draining it, and only
+     * then cancels the old sinkhole job and closes the OLD ParcelFileDescriptor.
+     * If establish() fails while an old TUN exists, keeps the old TUN active and surfaces an error.
+     */
+    @Synchronized
+    private fun rebuildTunnel(
+        routedPackages: Set<String>,
+        effectiveBlockedCount: Int,
+        showConflictNotice: Boolean,
+    ): Boolean {
+        if (isStopping) return false
+
+        val builder = Builder()
+            .setSession(VPN_SESSION_NAME)
+            .setMtu(TUN_MTU)
+            .addAddress(TUN_IPV4_ADDRESS, 32)
+            .addRoute("0.0.0.0", 0)
+            .addAddress(TUN_IPV6_ADDRESS, 128)
+            .addRoute("::", 0)
+            .addDnsServer(TUN_DNS_SERVER)
+            .setBlocking(true)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Mark TUN as non-metered so Android does not restrict foreground connectivity hints.
+            builder.setMetered(false)
+        }
+
+        // Selective routing: ONLY currently enforced blocked apps are added to the VPN allow-list.
+        var addedRoutedCount = 0
+        for (pkg in routedPackages) {
+            if (pkg == packageName) continue
+            try {
+                builder.addAllowedApplication(pkg)
+                addedRoutedCount++
+            } catch (_: PackageManager.NameNotFoundException) {
+                // Skip uninstalled packages cleanly.
+            }
+        }
+
+        // CRITICAL SAFETY GUARD:
+        // In Android VpnService, calling establish() with ZERO addAllowedApplication() entries
+        // routes ALL device traffic into the VPN. When 0 apps are actively routed (idle or
+        // paused for Wi-Fi/Mobile mode), route only our own package so other apps stay unaffected.
+        if (addedRoutedCount == 0) {
+            runCatching { builder.addAllowedApplication(packageName) }
+        }
+
+        val newTun = runCatching { builder.establish() }.getOrNull()
+        if (newTun == null) {
+            if (tunInterface != null) {
+                // Preserve existing TUN so there is no protection leak; surface error state to UI.
+                _vpnError.value = "Failed to reload VPN rules; keeping previous firewall tunnel active."
+            } else {
+                _vpnError.value = "Failed to establish local VPN tunnel. Verify VPN permission."
+                stopFirewall(updateStore = true)
+            }
+            return false
+        }
+
+        val oldSinkholeJob = sinkholeJob
+        val oldTun = tunInterface
+
+        tunInterface = newTun
+        lastRoutedPackages = routedPackages
+        lastEffectiveCount = effectiveBlockedCount
+        _vpnError.value = null
+        _isRunning.value = true
+        _activeBlockedCount.value = effectiveBlockedCount
+
+        // Start draining the new TUN before tearing down the old one so packets never leak.
+        sinkholeJob = startSinkholeDrainLoop(newTun, effectiveBlockedCount)
+
+        oldSinkholeJob?.cancel()
+        if (oldTun != null && oldTun !== newTun) {
+            runCatching { oldTun.close() }
+        }
+
+        updateForegroundNotification(
+            blockedCount = effectiveBlockedCount,
+            droppedPackets = _droppedPacketCount.value,
+            showConflictNotice = showConflictNotice,
+        )
+
+        // Persist enabled state ONLY after the service confirms isRunning == true.
+        persistFirewallEnabled(enabled = true)
+        return true
+    }
+
+    /**
+     * Reads packets routed from blocked apps into a single pre-allocated 32 KB ByteBuffer
+     * and drops them silently without writing any response back to the TUN interface.
+     */
+    private fun startSinkholeDrainLoop(
+        tun: ParcelFileDescriptor,
+        blockedCount: Int,
+    ): Job = serviceScope.launch {
+        val packetBuffer = ByteBuffer.allocate(PACKET_BUFFER_SIZE)
+        var lastNotificationUpdateMs = SystemClock.elapsedRealtime()
+
+        try {
+            FileInputStream(tun.fileDescriptor).use { inputStream ->
+                val channel = inputStream.channel
+                while (isActive) {
+                    packetBuffer.clear()
+                    val bytesRead = channel.read(packetBuffer)
+                    if (bytesRead > 0) {
+                        val updatedCount = _droppedPacketCount.updateAndGet { it + 1L }
+
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastNotificationUpdateMs >= NOTIFICATION_THROTTLE_MS) {
+                            lastNotificationUpdateMs = now
+                            updateForegroundNotification(
+                                blockedCount = blockedCount,
+                                droppedPackets = updatedCount,
+                                showConflictNotice = false,
+                            )
+                        }
+                    } else if (bytesRead < 0) {
+                        break
+                    }
+                }
+            }
+        } catch (_: IOException) {
+            // Expected when TUN file descriptor is closed during rule reload or shutdown.
+        } catch (_: Exception) {
+            // Guard against interrupted channel closes on service teardown.
+        }
+    }
+
+    private fun startForegroundWithNotification(
+        blockedCount: Int,
+        droppedPackets: Long,
+        showConflictNotice: Boolean,
+    ) {
+        val notification = FirewallNotificationHelper.buildFirewallNotification(
+            context = this,
+            blockedAppsCount = blockedCount,
+            droppedPackets = droppedPackets,
+            showVpnConflictNotice = showConflictNotice,
+        )
+        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(
+            this,
+            FirewallNotificationHelper.NOTIFICATION_ID_FIREWALL,
+            notification,
+            serviceType,
+        )
+    }
+
+    private fun updateForegroundNotification(
+        blockedCount: Int,
+        droppedPackets: Long,
+        showConflictNotice: Boolean,
+    ) {
+        if (!FirewallNotificationHelper.canPostNotifications(this)) return
+        val notification = FirewallNotificationHelper.buildFirewallNotification(
+            context = this,
+            blockedAppsCount = blockedCount,
+            droppedPackets = droppedPackets,
+            showVpnConflictNotice = showConflictNotice,
+        )
+        runCatching {
+            NotificationManagerCompat.from(this).notify(
+                FirewallNotificationHelper.NOTIFICATION_ID_FIREWALL,
+                notification,
+            )
+        }
+    }
+
+    private fun persistFirewallEnabled(enabled: Boolean) {
+        // Serialize DataStore writes so stopFirewall(false) cannot be overwritten by an older start write.
+        CoroutineScope(Dispatchers.IO).launch {
+            storeWriteMutex.withLock {
+                if (enabled && isStopping) return@withLock
+                runCatching { stateStore.setFirewallEnabled(enabled) }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun stopFirewall(updateStore: Boolean) {
+        isStopping = true
+        midnightResetJob?.cancel()
+        midnightResetJob = null
+        ruleObserverJob?.cancel()
+        ruleObserverJob = null
+        sinkholeJob?.cancel()
+        sinkholeJob = null
+        unregisterNetworkCallback()
+        closeTunQuietly()
+        lastRoutedPackages = null
+        lastEffectiveCount = -1
+
+        _isRunning.value = false
+        _activeBlockedCount.value = 0
+        // Reset packet counter whenever the firewall stops so stale session counts do not linger.
+        resetDroppedCounter()
+
+        if (updateStore) {
+            persistFirewallEnabled(enabled = false)
+        }
+
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun closeTunQuietly() {
+        runCatching { tunInterface?.close() }
+        tunInterface = null
+    }
+
+    companion object {
+        const val ACTION_START = "com.zaswix.shield.action.START_FIREWALL"
+        const val ACTION_STOP = "com.zaswix.shield.action.STOP_FIREWALL"
+        const val ACTION_RELOAD_RULES = "com.zaswix.shield.action.RELOAD_RULES"
+
+        private const val VPN_SESSION_NAME = "Zaswix Shield Local Firewall"
+        private const val TUN_IPV4_ADDRESS = "10.0.0.2"
+        private const val TUN_IPV6_ADDRESS = "fd00:1:fd00:1:fd00:1:fd00:1"
+        private const val TUN_DNS_SERVER = "1.1.1.1"
+        private const val TUN_MTU = 1500
+        private const val PACKET_BUFFER_SIZE = 32_768
+        private const val NOTIFICATION_THROTTLE_MS = 2_000L
+
+        private val _isRunning = MutableStateFlow(false)
+        val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+        private val _droppedPacketCount = MutableStateFlow(0L)
+        val droppedPacketCount: StateFlow<Long> = _droppedPacketCount.asStateFlow()
+
+        private val _activeBlockedCount = MutableStateFlow(0)
+        val activeBlockedCount: StateFlow<Int> = _activeBlockedCount.asStateFlow()
+
+        private val _activeTransport = MutableStateFlow(ActiveTransport.NONE)
+        val activeTransport: StateFlow<ActiveTransport> = _activeTransport.asStateFlow()
+
+        private val _vpnError = MutableStateFlow<String?>(null)
+        val vpnError: StateFlow<String?> = _vpnError.asStateFlow()
+
+        fun resetDroppedCounter() {
+            _droppedPacketCount.value = 0L
+        }
+
+        fun clearVpnError() {
+            _vpnError.value = null
+        }
+
+        /**
+         * Starts the foreground VPN service safely on Android 12+.
+         * Returns false if foreground service start is disallowed from the current app state.
+         */
+        fun start(context: Context): Boolean {
+            val intent = Intent(context, LocalFirewallVpnService::class.java).apply {
+                action = ACTION_START
+            }
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    e is ForegroundServiceStartNotAllowedException
+                ) {
+                    _vpnError.value = "Cannot start firewall from background. Open Zaswix Shield to start."
+                    false
+                } else if (e is IllegalStateException || e is SecurityException) {
+                    _vpnError.value = "Unable to start firewall service: ${e.message ?: "restricted"}"
+                    false
+                } else {
+                    throw e
+                }
+            }
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, LocalFirewallVpnService::class.java).apply {
+                action = ACTION_STOP
+            }
+            runCatching { context.startService(intent) }
+        }
+    }
+}

@@ -1,0 +1,66 @@
+package com.zaswix.shield.receiver
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import com.zaswix.shield.data.firewall.FirewallStateStore
+import com.zaswix.shield.service.FirewallNotificationHelper
+import com.zaswix.shield.service.LocalFirewallVpnService
+import com.zaswix.shield.worker.QuotaCheckScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+
+/**
+ * Re-registers the 15-minute periodic quota verification worker and restores the local
+ * firewall service after device reboot or app update when previously enabled.
+ */
+class BootCompletedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action
+        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
+            return
+        }
+
+        val appContext = context.applicationContext
+        QuotaCheckScheduler.schedulePeriodicCheck(appContext)
+
+        // Use goAsync() with a bounded 2s timeout on IO so DataStore reads complete safely
+        // without blocking the main BroadcastReceiver thread or hitting ANR timeouts.
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                withTimeout(DATASTORE_READ_TIMEOUT_MS) {
+                    val stateStore = FirewallStateStore(appContext)
+                    val prefs = stateStore.state.first()
+                    if (!prefs.firewallEnabled) return@withTimeout
+
+                    val consentIntent = runCatching { VpnService.prepare(appContext) }.getOrNull()
+                    if (consentIntent == null) {
+                        val started = LocalFirewallVpnService.start(appContext)
+                        if (!started) {
+                            stateStore.setFirewallEnabled(false)
+                            FirewallNotificationHelper.showRebootOffNotification(appContext)
+                        }
+                    } else {
+                        // VPN consent is missing after reboot/update; clear flag and notify user.
+                        stateStore.setFirewallEnabled(false)
+                        FirewallNotificationHelper.showRebootOffNotification(appContext)
+                    }
+                }
+            } catch (_: Exception) {
+                // Guard against DataStore/timeout errors during early boot.
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private companion object {
+        const val DATASTORE_READ_TIMEOUT_MS = 2_000L
+    }
+}

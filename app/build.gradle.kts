@@ -9,11 +9,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.zaswix.shield"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.netguard.xkzqvm"
+    applicationId = "com.zaswix.shield"
     minSdk = 24
     targetSdk = 35
     versionCode = 1

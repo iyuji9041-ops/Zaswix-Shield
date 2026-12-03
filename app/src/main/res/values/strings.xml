@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">NetGuard</string>
+    <string name="app_name">Zaswix Shield</string>
 
     <!-- Navigation -->
     <string name="nav_dashboard">Overview</string>
@@ -17,16 +17,26 @@
     <string name="cd_quota_settings">Configure daily mobile data limit</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_title">NetGuard</string>
+    <string name="dashboard_title">Zaswix Shield</string>
     <string name="dashboard_subtitle">System Traffic &amp; Local Firewall</string>
     <string name="firewall_card_title">Local Firewall</string>
     <string name="firewall_status_active">Active</string>
+    <string name="firewall_status_idle">Idle</string>
     <string name="firewall_status_standby">Standby</string>
     <string name="firewall_status_active_detail">Selective TUN active for %1$d blocked app(s). Unblocked traffic bypasses VPN.</string>
-    <string name="firewall_status_active_none">VPN active with 0 blocked apps. Select apps in Apps tab to filter traffic.</string>
+    <string name="firewall_status_idle_no_apps">Idle - no apps selected</string>
+    <string name="firewall_status_waiting_network">Rule armed (%1$s) for %2$d app(s). Traffic allowed on current network.</string>
     <string name="firewall_status_inactive_detail">Zero-overhead standby. Enable to silently drop packets for blocked apps.</string>
     <string name="firewall_dropped_packets_label">Dropped packets</string>
     <string name="firewall_blocked_apps_label">Blocked apps</string>
+    <string name="firewall_block_network_label">Block on</string>
+    <string name="network_mode_mobile">Mobile only</string>
+    <string name="network_mode_wifi">Wi-Fi only</string>
+    <string name="network_mode_both">Both</string>
+    <string name="vpn_single_slot_notice_title">VPN Slot Notice</string>
+    <string name="vpn_single_slot_notice">Only one VPN can run at a time. Starting Zaswix Shield will disconnect your other VPN.</string>
+    <string name="action_got_it">Got it</string>
+    <string name="action_dismiss">Dismiss</string>
 
     <string name="interval_today">Today</string>
     <string name="interval_7_days">7 Days</string>
@@ -75,11 +85,12 @@
     <string name="app_status_blocked">Blocked</string>
     <string name="app_status_allowed">Allowed</string>
     <string name="app_badge_system">System</string>
+    <string name="app_quota_block_toggle">Block when quota is breached</string>
     <string name="apps_block_all_clear">Clear All</string>
 
     <!-- Permissions Onboarding Sheet -->
     <string name="permissions_sheet_title">System Access Setup</string>
-    <string name="permissions_sheet_subtitle">NetGuard operates completely on-device without root. Grant these Android capabilities for full functionality.</string>
+    <string name="permissions_sheet_subtitle">Zaswix Shield operates completely on-device without root. Grant these Android capabilities for full functionality.</string>
     <string name="perm_usage_title">Usage Access (NetworkStatsManager)</string>
     <string name="perm_usage_desc">Reads system-level Mobile Data and Wi-Fi byte counters per app with zero background polling overhead.</string>
     <string name="perm_vpn_title">Local VPN Interface (VpnService)</string>
@@ -95,11 +106,17 @@
     <string name="notif_channel_firewall_desc">Persistent notification while the local VpnService firewall is active.</string>
     <string name="notif_channel_quota_name">Mobile Data Quota Alerts</string>
     <string name="notif_channel_quota_desc">Alerts triggered when daily mobile data usage exceeds your configured limit.</string>
-    <string name="notif_firewall_title">NetGuard Firewall Active</string>
+    <string name="notif_firewall_title">Zaswix Shield Firewall Active</string>
+    <string name="notif_firewall_idle_title">Zaswix Shield Firewall Idle</string>
     <string name="notif_firewall_body">Blocking internet for %1$d app(s). %2$d packets dropped.</string>
     <string name="notif_firewall_action_stop">Stop Firewall</string>
     <string name="notif_quota_breached_title">Daily Mobile Data Cap Reached</string>
     <string name="notif_quota_breached_body">Used %1$s of %2$s daily mobile limit. %3$s</string>
-    <string name="notif_quota_auto_enabled">Local firewall was automatically enabled.</string>
-    <string name="notif_quota_review_apps">Open NetGuard to block background data apps.</string>
+    <string name="notif_quota_auto_enabled">Quota auto-block rules are now active.</string>
+    <string name="notif_quota_tap_to_enable">Tap Enable firewall now to enforce quota block rules.</string>
+    <string name="notif_quota_enable_firewall_action">Enable firewall now</string>
+    <string name="notif_quota_choose_apps">Quota reached. Choose apps to auto-block in Zaswix Shield.</string>
+    <string name="notif_quota_review_apps">Open Zaswix Shield to block background data apps.</string>
+    <string name="notif_reboot_off_title">Zaswix Shield Firewall Off</string>
+    <string name="notif_reboot_off_body">Firewall is off after reboot - tap to re-enable</string>
 </resources>

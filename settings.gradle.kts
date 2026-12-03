@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "NetGuard"
+rootProject.name = "Zaswix Shield"
 
 include(":app")
