@@ -1,0 +1,105 @@
+<resources>
+    <string name="app_name">NetGuard</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">Overview</string>
+    <string name="nav_apps_control">Apps</string>
+    <string name="nav_permissions">Setup</string>
+
+    <!-- Top Bar & Actions -->
+    <string name="cd_refresh_stats">Refresh network statistics</string>
+    <string name="cd_open_permissions">Open permissions and system access</string>
+    <string name="cd_clear_search">Clear search query</string>
+    <string name="cd_firewall_shield">Firewall status indicator</string>
+    <string name="cd_app_icon">%1$s icon</string>
+    <string name="cd_mobile_data_icon">Mobile data</string>
+    <string name="cd_wifi_data_icon">Wi-Fi data</string>
+    <string name="cd_quota_settings">Configure daily mobile data limit</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">NetGuard</string>
+    <string name="dashboard_subtitle">System Traffic &amp; Local Firewall</string>
+    <string name="firewall_card_title">Local Firewall</string>
+    <string name="firewall_status_active">Active</string>
+    <string name="firewall_status_standby">Standby</string>
+    <string name="firewall_status_active_detail">Selective TUN active for %1$d blocked app(s). Unblocked traffic bypasses VPN.</string>
+    <string name="firewall_status_active_none">VPN active with 0 blocked apps. Select apps in Apps tab to filter traffic.</string>
+    <string name="firewall_status_inactive_detail">Zero-overhead standby. Enable to silently drop packets for blocked apps.</string>
+    <string name="firewall_dropped_packets_label">Dropped packets</string>
+    <string name="firewall_blocked_apps_label">Blocked apps</string>
+
+    <string name="interval_today">Today</string>
+    <string name="interval_7_days">7 Days</string>
+    <string name="interval_30_days">30 Days</string>
+
+    <string name="card_mobile_data">Mobile Data</string>
+    <string name="card_wifi_data">Wi-Fi</string>
+    <string name="label_received_short">DL %1$s</string>
+    <string name="label_transmitted_short">UL %1$s</string>
+
+    <string name="quota_card_title">Daily Mobile Quota</string>
+    <string name="quota_usage_summary">%1$s of %2$s used today</string>
+    <string name="quota_status_ok">Within daily budget</string>
+    <string name="quota_status_warning">Approaching daily limit</string>
+    <string name="quota_status_exceeded">Daily cap breached</string>
+    <string name="quota_auto_block_label">Auto-enable firewall on breach</string>
+    <string name="quota_auto_block_desc">Checks every 15 minutes via WorkManager and notifies or activates firewall.</string>
+    <string name="quota_edit_button">Edit Limit</string>
+    <string name="quota_dialog_title">Daily Mobile Data Cap</string>
+    <string name="quota_dialog_hint">Daily limit in MB (e.g. 500)</string>
+    <string name="quota_dialog_presets">Quick presets</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_grant">Grant</string>
+    <string name="action_granted">Granted</string>
+    <string name="action_configure">Configure</string>
+    <string name="action_done">Done</string>
+
+    <string name="top_apps_section_title">Top Data Consumers</string>
+    <string name="top_apps_view_all">Manage all</string>
+    <string name="usage_access_banner_title">Usage Access Required</string>
+    <string name="usage_access_banner_body">Grant Usage Access to read historical Mobile and Wi-Fi traffic from NetworkStatsManager.</string>
+    <string name="empty_usage_title">No traffic recorded</string>
+    <string name="empty_usage_body">Network traffic for this interval will appear here once usage access is granted and apps transfer data.</string>
+
+    <!-- Apps Control Screen -->
+    <string name="apps_screen_title">App Network Control</string>
+    <string name="apps_search_placeholder">Search apps or package name</string>
+    <string name="filter_system_apps">System apps</string>
+    <string name="filter_blocked_only">Blocked only</string>
+    <string name="filter_sort_usage">Sort: Usage</string>
+    <string name="filter_sort_name">Sort: Name</string>
+    <string name="apps_count_summary">%1$d apps shown, %2$d blocked</string>
+    <string name="apps_empty_title">No matching apps</string>
+    <string name="apps_empty_body">Adjust your search query or filter chips to see installed applications.</string>
+    <string name="app_status_blocked">Blocked</string>
+    <string name="app_status_allowed">Allowed</string>
+    <string name="app_badge_system">System</string>
+    <string name="apps_block_all_clear">Clear All</string>
+
+    <!-- Permissions Onboarding Sheet -->
+    <string name="permissions_sheet_title">System Access Setup</string>
+    <string name="permissions_sheet_subtitle">NetGuard operates completely on-device without root. Grant these Android capabilities for full functionality.</string>
+    <string name="perm_usage_title">Usage Access (NetworkStatsManager)</string>
+    <string name="perm_usage_desc">Reads system-level Mobile Data and Wi-Fi byte counters per app with zero background polling overhead.</string>
+    <string name="perm_vpn_title">Local VPN Interface (VpnService)</string>
+    <string name="perm_vpn_desc">Creates a local sinkhole TUN interface routed strictly to blocked apps. Unblocked apps bypass the VPN completely.</string>
+    <string name="perm_notif_title">Quota &amp; Firewall Notifications</string>
+    <string name="perm_notif_desc">Displays active firewall status and alerts when your daily mobile data cap is breached.</string>
+    <string name="perm_step_optional">Optional</string>
+    <string name="perm_step_required">Required</string>
+    <string name="perm_all_ready">All required permissions are configured.</string>
+
+    <!-- Service & Notifications (No Emojis) -->
+    <string name="notif_channel_firewall_name">Local Firewall Service</string>
+    <string name="notif_channel_firewall_desc">Persistent notification while the local VpnService firewall is active.</string>
+    <string name="notif_channel_quota_name">Mobile Data Quota Alerts</string>
+    <string name="notif_channel_quota_desc">Alerts triggered when daily mobile data usage exceeds your configured limit.</string>
+    <string name="notif_firewall_title">NetGuard Firewall Active</string>
+    <string name="notif_firewall_body">Blocking internet for %1$d app(s). %2$d packets dropped.</string>
+    <string name="notif_firewall_action_stop">Stop Firewall</string>
+    <string name="notif_quota_breached_title">Daily Mobile Data Cap Reached</string>
+    <string name="notif_quota_breached_body">Used %1$s of %2$s daily mobile limit. %3$s</string>
+    <string name="notif_quota_auto_enabled">Local firewall was automatically enabled.</string>
+    <string name="notif_quota_review_apps">Open NetGuard to block background data apps.</string>
+</resources>
