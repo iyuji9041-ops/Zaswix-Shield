@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -92,13 +93,30 @@ class LocalFirewallVpnService : VpnService() {
                 return START_NOT_STICKY
             }
 
-            ACTION_START, ACTION_RELOAD_RULES, null -> {
+            null -> {
+                // Android restarted us after the process was killed (common on MIUI).
+                // Resume ONLY if the user left the firewall switched on; otherwise stay dead,
+                // so no orphan "Firewall Idle" notification can reappear after turning it off.
                 isStopping = false
-                startForegroundWithNotification(
-                    blockedCount = _activeBlockedCount.value,
-                    droppedPackets = _droppedPacketCount.value,
-                    showConflictNotice = showConflictNoticeInNotif,
-                )
+                serviceScope.launch {
+                    val enabled = runCatching { stateStore.state.first().firewallEnabled }
+                        .getOrDefault(false)
+                    if (!enabled || !safeStartForeground()) {
+                        stopFirewall(updateStore = false)
+                        return@launch
+                    }
+                    ensureNetworkCallbackRegistered()
+                    ensureRuleObserverStarted()
+                }
+                return START_STICKY
+            }
+
+            ACTION_START, ACTION_RELOAD_RULES -> {
+                isStopping = false
+                if (!safeStartForeground()) {
+                    stopFirewall(updateStore = true)
+                    return START_NOT_STICKY
+                }
                 ensureNetworkCallbackRegistered()
                 ensureRuleObserverStarted()
                 return START_STICKY
@@ -219,6 +237,15 @@ class LocalFirewallVpnService : VpnService() {
                         ownPackageName = packageName,
                         todayKey = todayKey,
                     )
+                    // Nothing to block and no quota auto-block armed: an idle VPN would only hog
+                    // Android's single VPN slot and leave a pointless notification. Shut down fully.
+                    val quotaArmed = prefs.autoBlockOnQuotaBreach && prefs.quotaBlockPackages.isNotEmpty()
+                    if (effectiveBlocked.isEmpty() && !quotaArmed) {
+                        _vpnError.value = "Firewall turned off: no apps are selected to block."
+                        stopFirewall(updateStore = true)
+                        return@collect
+                    }
+
                     val routedPackages = computeRoutedPackages(
                         effectiveBlocked = effectiveBlocked,
                         mode = prefs.blockNetworkMode,
@@ -413,6 +440,19 @@ class LocalFirewallVpnService : VpnService() {
         }
     }
 
+    /** Enters foreground mode; returns false if Android refuses (restricted background start). */
+    private fun safeStartForeground(): Boolean = try {
+        startForegroundWithNotification(
+            blockedCount = _activeBlockedCount.value,
+            droppedPackets = _droppedPacketCount.value,
+            showConflictNotice = showConflictNoticeInNotif,
+        )
+        true
+    } catch (e: Exception) {
+        _vpnError.value = "Unable to run firewall in background: ${e.message ?: "restricted"}"
+        false
+    }
+
     private fun startForegroundWithNotification(
         blockedCount: Int,
         droppedPackets: Long,
@@ -442,6 +482,9 @@ class LocalFirewallVpnService : VpnService() {
         droppedPackets: Long,
         showConflictNotice: Boolean,
     ) {
+        // A late update after stopForeground(REMOVE) would re-post the ongoing notification
+        // with no service attached to it - that is the "notification never goes away" bug.
+        if (isStopping || !_isRunning.value) return
         if (!FirewallNotificationHelper.canPostNotifications(this)) return
         val notification = FirewallNotificationHelper.buildFirewallNotification(
             context = this,
@@ -491,6 +534,12 @@ class LocalFirewallVpnService : VpnService() {
         }
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        // Belt and braces: also cancel by id, in case the service was never in foreground mode
+        // (e.g. a STOP command arriving at a freshly created service).
+        runCatching {
+            NotificationManagerCompat.from(this)
+                .cancel(FirewallNotificationHelper.NOTIFICATION_ID_FIREWALL)
+        }
         stopSelf()
     }
 

@@ -69,6 +69,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.zaswix.shield.R
 import com.zaswix.shield.data.firewall.BlockNetworkMode
+import com.zaswix.shield.data.network.NetKind
+import com.zaswix.shield.data.network.NetUsageRow
 import com.zaswix.shield.data.stats.AppIconCache
 import com.zaswix.shield.data.stats.ByteFormatters
 import com.zaswix.shield.data.stats.TrafficBreakdown
@@ -98,6 +100,7 @@ fun DashboardScreen(
     onDismissVpnError: () -> Unit,
     onNavigateToApps: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onRequestNetworkDetails: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showQuotaDialog by rememberSaveable { mutableStateOf(false) }
@@ -180,6 +183,14 @@ fun DashboardScreen(
                 }
             }
 
+            item(key = "network_breakdown_card") {
+                NetworkBreakdownCard(
+                    rows = uiState.networkBreakdown,
+                    hasPermission = uiState.hasNetworkDetailPermission,
+                    onRequestPermissions = onRequestNetworkDetails,
+                )
+            }
+
             item(key = "daily_quota_card") {
                 DailyQuotaCard(
                     todayMobileBytes = uiState.todayMobileBytes,
@@ -249,6 +260,112 @@ fun DashboardScreen(
                 showQuotaDialog = false
             },
         )
+    }
+}
+
+@Composable
+private fun NetworkBreakdownCard(
+    rows: List<NetUsageRow>,
+    hasPermission: Boolean,
+    onRequestPermissions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("network_breakdown_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.net_breakdown_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            if (rows.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.net_breakdown_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                val maxBytes = rows.maxOf { it.totalBytes }.coerceAtLeast(1L)
+                rows.forEach { row ->
+                    val tint = if (row.kind == NetKind.WIFI) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (row.kind == NetKind.WIFI) {
+                                    Icons.Rounded.Wifi
+                                } else {
+                                    Icons.Rounded.SignalCellularAlt
+                                },
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = row.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = ByteFormatters.formatBytes(row.totalBytes),
+                                style = MetricSmallStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { row.totalBytes.toFloat() / maxBytes.toFloat() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = tint,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            strokeCap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+
+            if (!hasPermission) {
+                Text(
+                    text = stringResource(R.string.net_breakdown_permission_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilledTonalButton(onClick = onRequestPermissions) {
+                    Text(text = stringResource(R.string.net_breakdown_permission_button))
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.net_breakdown_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

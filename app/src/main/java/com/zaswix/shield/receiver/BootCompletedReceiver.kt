@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import com.zaswix.shield.data.firewall.FirewallStateStore
+import com.zaswix.shield.data.network.NetworkTrackerRegistrar
 import com.zaswix.shield.service.FirewallNotificationHelper
 import com.zaswix.shield.service.LocalFirewallVpnService
 import com.zaswix.shield.worker.QuotaCheckScheduler
@@ -28,6 +29,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         val appContext = context.applicationContext
         QuotaCheckScheduler.schedulePeriodicCheck(appContext)
+        // Network callback registrations vanish on reboot/update, so renew them here.
+        NetworkTrackerRegistrar.registerAndSeed(appContext)
 
         // Use goAsync() with a bounded 2s timeout on IO so DataStore reads complete safely
         // without blocking the main BroadcastReceiver thread or hitting ANR timeouts.

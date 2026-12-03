@@ -8,6 +8,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.zaswix.shield.data.firewall.FirewallStateStore
 import com.zaswix.shield.data.firewall.currentLocalDayKey
+import com.zaswix.shield.data.network.NetworkTrackerRegistrar
+import com.zaswix.shield.data.network.NetworkUsageTracker
 import com.zaswix.shield.data.stats.ByteFormatters
 import com.zaswix.shield.data.stats.NetworkStatsRepository
 import com.zaswix.shield.service.FirewallNotificationHelper
@@ -31,6 +33,12 @@ class QuotaCheckWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        // Keep the per-network usage log fresh (catches e.g. 4G -> 5G switches) and renew the callback.
+        runCatching {
+            NetworkTrackerRegistrar.register(applicationContext)
+            NetworkUsageTracker.onNetworkMaybeChanged(applicationContext)
+        }
+
         val stateStore = FirewallStateStore(applicationContext)
         val statsRepository = NetworkStatsRepository(applicationContext)
         val todayKey = currentLocalDayKey()

@@ -119,4 +119,9 @@
     <string name="notif_quota_review_apps">Open Zaswix Shield to block background data apps.</string>
     <string name="notif_reboot_off_title">Zaswix Shield Firewall Off</string>
     <string name="notif_reboot_off_body">Firewall is off after reboot - tap to re-enable</string>
+    <string name="net_breakdown_title">Usage by network</string>
+    <string name="net_breakdown_empty">No network history yet. From now on, usage is recorded per network (Wi-Fi name, 4G, 5G) while this app is installed.</string>
+    <string name="net_breakdown_permission_hint">Allow location (to read the Wi-Fi name) and phone state (to tell 4G from 5G) for detailed names.</string>
+    <string name="net_breakdown_permission_button">Allow</string>
+    <string name="net_breakdown_note">Approximate: Android stores traffic in hourly buckets. Needs Usage Access.</string>
 </resources>

@@ -10,6 +10,12 @@
     <!-- Network state check for active cellular/Wi-Fi telemetry -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Optional: Wi-Fi name (location + wifi state) and 4G/5G generation (phone state) for the per-network usage card -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <!-- Foreground service requirements for Android 14+ / Android 15+ local VPN firewall -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -76,6 +82,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Woken by the system on Wi-Fi / mobile network changes to log per-network usage sessions -->
+        <receiver
+            android:name="com.zaswix.shield.receiver.NetworkChangeReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

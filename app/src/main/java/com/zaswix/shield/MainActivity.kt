@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.zaswix.shield.data.network.NetworkTrackerRegistrar
 import com.zaswix.shield.service.FirewallNotificationHelper
 import com.zaswix.shield.ui.LaunchNotificationAction
 import com.zaswix.shield.ui.NetGuardApp
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NetworkTrackerRegistrar.registerAndSeed(this)
         handleNotificationIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

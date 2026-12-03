@@ -99,6 +99,13 @@ fun NetGuardApp(
         viewModel.refreshPermissions()
     }
 
+    val networkDetailPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        viewModel.refreshPermissions()
+        viewModel.refreshStats()
+    }
+
     val usageSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
@@ -306,6 +313,15 @@ fun NetGuardApp(
                                     currentDestination = NetGuardDestination.APPS_CONTROL
                                 },
                                 onOpenPermissions = { showPermissionsSheet = true },
+                                onRequestNetworkDetails = {
+                                    networkDetailPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            Manifest.permission.READ_PHONE_STATE,
+                                        ),
+                                    )
+                                },
                             )
                         }
 

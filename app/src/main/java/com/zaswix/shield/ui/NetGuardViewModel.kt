@@ -9,6 +9,9 @@ import com.zaswix.shield.data.firewall.BlockNetworkMode
 import com.zaswix.shield.data.firewall.FirewallPreferences
 import com.zaswix.shield.data.firewall.FirewallStateStore
 import com.zaswix.shield.data.firewall.currentLocalDayKey
+import com.zaswix.shield.data.network.NetUsageRow
+import com.zaswix.shield.data.network.NetworkLabelResolver
+import com.zaswix.shield.data.network.NetworkUsageTracker
 import com.zaswix.shield.data.stats.AppIconCache
 import com.zaswix.shield.data.stats.AppNetworkUsage
 import com.zaswix.shield.data.stats.NetworkStatsRepository
@@ -18,12 +21,14 @@ import com.zaswix.shield.service.ActiveTransport
 import com.zaswix.shield.service.FirewallNotificationHelper
 import com.zaswix.shield.service.LocalFirewallVpnService
 import com.zaswix.shield.worker.QuotaCheckScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Immutable UI state consumed by DashboardScreen, AppsControlScreen, and PermissionsOnboardingSheet.
@@ -34,6 +39,8 @@ data class NetGuardUiState(
     val totalWifi: TrafficBreakdown = TrafficBreakdown(),
     val todayMobileBytes: Long = 0L,
     val allApps: List<AppNetworkUsage> = emptyList(),
+    val networkBreakdown: List<NetUsageRow> = emptyList(),
+    val hasNetworkDetailPermission: Boolean = false,
     val filteredApps: List<AppNetworkUsage> = emptyList(),
     val topConsumers: List<AppNetworkUsage> = emptyList(),
     val blockedPackages: Set<String> = emptySet(),
@@ -91,6 +98,7 @@ private data class StatsSlice(
     val totalWifi: TrafficBreakdown = TrafficBreakdown(),
     val todayMobileBytes: Long = 0L,
     val allApps: List<AppNetworkUsage> = emptyList(),
+    val networkBreakdown: List<NetUsageRow> = emptyList(),
     val isLoading: Boolean = true,
 )
 
@@ -105,6 +113,7 @@ private data class PermissionSlice(
     val hasUsageAccess: Boolean = false,
     val hasVpnConsent: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    val hasNetworkDetailPermission: Boolean = false,
 )
 
 private data class VpnRuntimeSlice(
@@ -199,6 +208,8 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             totalWifi = stats.totalWifi,
             todayMobileBytes = stats.todayMobileBytes,
             allApps = stats.allApps,
+            networkBreakdown = stats.networkBreakdown,
+            hasNetworkDetailPermission = perms.hasNetworkDetailPermission,
             filteredApps = visibleApps,
             topConsumers = topConsumers,
             blockedPackages = prefs.blockedPackages,
@@ -246,6 +257,7 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             hasUsageAccess = usageGranted,
             hasVpnConsent = vpnConsented,
             hasNotificationPermission = notifGranted,
+            hasNetworkDetailPermission = NetworkLabelResolver.hasDetailPermissions(appContext),
         )
     }
 
@@ -263,12 +275,21 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             } else {
                 statsRepository.queryTodayMobileBytes()
             }
+            // Per-network (Wi-Fi name / 4G / 5G) split for the same window as the totals above.
+            val (fromMs, toMs) = interval.timeRangeMillis()
+            val networkBreakdown = withContext(Dispatchers.IO) {
+                runCatching {
+                    NetworkUsageTracker.onNetworkMaybeChanged(appContext)
+                    NetworkUsageTracker.usageByLabel(appContext, fromMs, toMs)
+                }.getOrDefault(emptyList())
+            }
             statsSlice.value = StatsSlice(
                 selectedInterval = interval,
                 totalMobile = snapshot.totalMobile,
                 totalWifi = snapshot.totalWifi,
                 todayMobileBytes = todayMobile,
                 allApps = snapshot.apps,
+                networkBreakdown = networkBreakdown,
                 isLoading = false,
             )
             permissionSlice.value = permissionSlice.value.copy(
