@@ -60,7 +60,7 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 -Drobolectric.logging=stdout
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build Debug and Release APKs
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
