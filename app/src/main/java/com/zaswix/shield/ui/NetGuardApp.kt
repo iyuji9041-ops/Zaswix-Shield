@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,12 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +68,21 @@ import com.zaswix.shield.R
 import com.zaswix.shield.ui.screens.AppsControlScreen
 import com.zaswix.shield.ui.screens.DashboardScreen
 import com.zaswix.shield.ui.screens.PermissionsOnboardingSheet
+import com.zaswix.shield.ui.theme.ShieldActivePillBg
+import com.zaswix.shield.ui.theme.ShieldActivePillBorder
+import com.zaswix.shield.ui.theme.ShieldBg
+import com.zaswix.shield.ui.theme.ShieldBorder
+import com.zaswix.shield.ui.theme.ShieldCoral
+import com.zaswix.shield.ui.theme.ShieldDock
+import com.zaswix.shield.ui.theme.ShieldDockBorder
+import com.zaswix.shield.ui.theme.ShieldElevated
+import com.zaswix.shield.ui.theme.ShieldHeaderDivider
+import com.zaswix.shield.ui.theme.ShieldMuted
+import com.zaswix.shield.ui.theme.ShieldPeach
+import com.zaswix.shield.ui.theme.ShieldSage
+import com.zaswix.shield.ui.theme.ShieldSageBg
+import com.zaswix.shield.ui.theme.ShieldSageBorder
+import com.zaswix.shield.ui.theme.ShieldText
 
 enum class LaunchNotificationAction {
     START_FIREWALL,
@@ -347,98 +366,89 @@ private fun PrototypeHeaderBar(
     onRefreshStats: () -> Unit,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = ShieldBg,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Surface(
-                onClick = onOpenPermissions,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                ),
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("top_bar_permissions_button"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = stringResource(R.string.cd_open_permissions),
-                        tint = if (missingPermission) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = stringResource(R.string.dashboard_title),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (isFirewallActive) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                    ),
+                    onClick = onOpenPermissions,
+                    shape = CircleShape,
+                    color = ShieldElevated,
+                    border = BorderStroke(1.dp, ShieldBorder),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .testTag("top_bar_permissions_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = stringResource(R.string.cd_open_permissions),
+                            tint = if (missingPermission) ShieldCoral else ShieldPeach,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = statusBadgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isFirewallActive) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        text = stringResource(R.string.dashboard_title),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = ShieldText,
                     )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isFirewallActive) ShieldSageBg else ShieldElevated,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isFirewallActive) ShieldSageBorder else ShieldBorder,
+                        ),
+                    ) {
+                        Text(
+                            text = statusBadgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (isFirewallActive) ShieldSage else ShieldMuted,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
                 }
-            }
 
-            Surface(
-                onClick = onRefreshStats,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                ),
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("top_bar_refresh_button"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.cd_refresh_stats),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Surface(
+                    onClick = onRefreshStats,
+                    shape = CircleShape,
+                    color = ShieldElevated,
+                    border = BorderStroke(1.dp, ShieldBorder),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .testTag("top_bar_refresh_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.cd_refresh_stats),
+                            tint = ShieldText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
+            HorizontalDivider(thickness = 1.dp, color = ShieldHeaderDivider)
         }
     }
 }
@@ -451,19 +461,15 @@ private fun FloatingPillDock(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        ),
+        shape = RoundedCornerShape(50),
+        color = ShieldDock,
+        shadowElevation = 14.dp,
+        border = BorderStroke(1.dp, ShieldDockBorder),
     ) {
         Row(
             modifier = Modifier.padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             DockPillButton(
                 selected = currentDestination == NetGuardDestination.DASHBOARD,
@@ -491,44 +497,33 @@ private fun DockPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0f)
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
     Surface(
-        modifier = modifier.clip(RoundedCornerShape(26.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(26.dp),
-        color = containerColor,
-        border = if (selected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-        } else {
-            null
-        },
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) ShieldActivePillBg else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, ShieldActivePillBorder) else null,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
+                tint = if (selected) ShieldPeach else ShieldMuted,
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                color = if (selected) MaterialTheme.colorScheme.onSurface else contentColor,
+                color = if (selected) ShieldPeach else ShieldMuted,
             )
         }
     }

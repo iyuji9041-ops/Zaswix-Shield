@@ -2,76 +2,108 @@ package com.zaswix.shield.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Neutral Slate-Blue Material 3 Dark Palette (NO neon colors, pure tonal elevation)
-val SlatePrimaryDark = Color(0xFF9EC5F8)
-val SlateOnPrimaryDark = Color(0xFF0A3055)
-val SlatePrimaryContainerDark = Color(0xFF1F4770)
-val SlateOnPrimaryContainerDark = Color(0xFFD2E4FF)
+// Prototype Warm Espresso & Peach Material 3 Pill UI Palette (Zero Neon)
+val ShieldBg = Color(0xFF130F0E)
+val ShieldSurface = Color(0xFF1E1816)
+val ShieldSurfaceHover = Color(0xFF241D1A)
+val ShieldElevated = Color(0xFF29211E)
+val ShieldDock = Color(0xF5261E1C) // 96% alpha rgba(38, 30, 28, 0.96)
+val ShieldDockBorder = Color(0xFF3C302C)
+val ShieldBorder = Color(0xFF382D2A)
+val ShieldHeaderDivider = Color(0xFF221B19)
+val ShieldInnerDivider = Color(0xFF2D2421)
 
-val SlateSecondaryDark = Color(0xFFBBC7DB)
-val SlateOnSecondaryDark = Color(0xFF253140)
-val SlateSecondaryContainerDark = Color(0xFF3B4858)
-val SlateOnSecondaryContainerDark = Color(0xFFD7E3F7)
+val ShieldActivePillBg = Color(0xFF3A2B26)
+val ShieldActivePillBorder = Color(0xFF5B443D)
 
-val SlateTertiaryDark = Color(0xFF9ACDB8)
-val SlateOnTertiaryDark = Color(0xFF0B3829)
-val SlateTertiaryContainerDark = Color(0xFF234F3F)
-val SlateOnTertiaryContainerDark = Color(0xFFB6E9D3)
+val ShieldPeach = Color(0xFFF2B89D)
+val ShieldOnPeach = Color(0xFF2B1710)
+val ShieldAmber = Color(0xFFE5A96C)
 
-val SlateErrorDark = Color(0xFFF2B8B5)
-val SlateOnErrorDark = Color(0xFF601410)
-val SlateErrorContainerDark = Color(0xFF8C1D18)
-val SlateOnErrorContainerDark = Color(0xFFF9DEDC)
+val ShieldSage = Color(0xFF7CC488)
+val ShieldSageBg = Color(0xFF1C2B20)
+val ShieldSageBorder = Color(0xFF2F4736)
+val ShieldOnSage = Color(0xFF132618)
 
-val SlateBackgroundDark = Color(0xFF0F141A)
-val SlateOnBackgroundDark = Color(0xFFE1E6EE)
-val SlateSurfaceDark = Color(0xFF0F141A)
-val SlateOnSurfaceDark = Color(0xFFE1E6EE)
-val SlateSurfaceVariantDark = Color(0xFF414953)
-val SlateOnSurfaceVariantDark = Color(0xFFC1C9D4)
-val SlateOutlineDark = Color(0xFF8B939E)
-val SlateOutlineVariantDark = Color(0xFF2C343E)
+val ShieldCoral = Color(0xFFE07A7A)
+val ShieldCoralBg = Color(0xFF331E1E)
+val ShieldCoralRowBg = Color(0xFF231918)
+val ShieldCoralBorder = Color(0xFF543131)
+
+val ShieldText = Color(0xFFF5ECE9)
+val ShieldSubtextPill = Color(0xFFD6C7C2)
+val ShieldMuted = Color(0xFFA89892)
+val ShieldSwitchOutline = Color(0xFF766661)
+
+// Material 3 Dark Role Mapping
+val SlatePrimaryDark = ShieldPeach
+val SlateOnPrimaryDark = ShieldOnPeach
+val SlatePrimaryContainerDark = ShieldActivePillBg
+val SlateOnPrimaryContainerDark = ShieldPeach
+
+val SlateSecondaryDark = ShieldSubtextPill
+val SlateOnSecondaryDark = ShieldOnPeach
+val SlateSecondaryContainerDark = ShieldElevated
+val SlateOnSecondaryContainerDark = ShieldText
+
+val SlateTertiaryDark = ShieldAmber
+val SlateOnTertiaryDark = ShieldOnPeach
+val SlateTertiaryContainerDark = ShieldSageBg
+val SlateOnTertiaryContainerDark = ShieldSage
+
+val SlateErrorDark = ShieldCoral
+val SlateOnErrorDark = ShieldOnPeach
+val SlateErrorContainerDark = ShieldCoralBg
+val SlateOnErrorContainerDark = ShieldCoral
+
+val SlateBackgroundDark = ShieldBg
+val SlateOnBackgroundDark = ShieldText
+val SlateSurfaceDark = ShieldBg
+val SlateOnSurfaceDark = ShieldText
+val SlateSurfaceVariantDark = ShieldElevated
+val SlateOnSurfaceVariantDark = ShieldMuted
+val SlateOutlineDark = ShieldSwitchOutline
+val SlateOutlineVariantDark = ShieldBorder
 
 // Tonal Surface Elevation Ladder (Dark)
-val SurfaceContainerLowestDark = Color(0xFF0A0F14)
-val SurfaceContainerLowDark = Color(0xFF151B22)
-val SurfaceContainerDark = Color(0xFF1A2129)
-val SurfaceContainerHighDark = Color(0xFF232B35)
-val SurfaceContainerHighestDark = Color(0xFF2D3642)
+val SurfaceContainerLowestDark = ShieldBg
+val SurfaceContainerLowDark = ShieldSurface
+val SurfaceContainerDark = ShieldElevated
+val SurfaceContainerHighDark = ShieldElevated
+val SurfaceContainerHighestDark = ShieldActivePillBg
 
-// Neutral Slate-Blue Material 3 Light Palette (Fallback when light theme is active)
-val SlatePrimaryLight = Color(0xFF2C5A8A)
+// Warm Light Fallback
+val SlatePrimaryLight = Color(0xFF8C4A2F)
 val SlateOnPrimaryLight = Color(0xFFFFFFFF)
-val SlatePrimaryContainerLight = Color(0xFFD2E4FF)
-val SlateOnPrimaryContainerLight = Color(0xFF001C37)
+val SlatePrimaryContainerLight = Color(0xFFFFDBC9)
+val SlateOnPrimaryContainerLight = Color(0xFF331204)
 
-val SlateSecondaryLight = Color(0xFF535F70)
+val SlateSecondaryLight = Color(0xFF6F594F)
 val SlateOnSecondaryLight = Color(0xFFFFFFFF)
-val SlateSecondaryContainerLight = Color(0xFFD7E3F7)
-val SlateOnSecondaryContainerLight = Color(0xFF101C2B)
+val SlateSecondaryContainerLight = Color(0xFFF9DCD0)
+val SlateOnSecondaryContainerLight = Color(0xFF271710)
 
-val SlateTertiaryLight = Color(0xFF336654)
+val SlateTertiaryLight = Color(0xFF356840)
 val SlateOnTertiaryLight = Color(0xFFFFFFFF)
-val SlateTertiaryContainerLight = Color(0xFFB6E9D3)
-val SlateOnTertiaryContainerLight = Color(0xFF002116)
+val SlateTertiaryContainerLight = Color(0xFFB7F0BF)
+val SlateOnTertiaryContainerLight = Color(0xFF002109)
 
-val SlateErrorLight = Color(0xFFB3261E)
+val SlateErrorLight = Color(0xFFB33838)
 val SlateOnErrorLight = Color(0xFFFFFFFF)
-val SlateErrorContainerLight = Color(0xFFF9DEDC)
-val SlateOnErrorContainerLight = Color(0xFF410E0B)
+val SlateErrorContainerLight = Color(0xFFFFDAD9)
+val SlateOnErrorContainerLight = Color(0xFF410004)
 
-val SlateBackgroundLight = Color(0xFFF6F8FB)
-val SlateOnBackgroundLight = Color(0xFF181C20)
-val SlateSurfaceLight = Color(0xFFF6F8FB)
-val SlateOnSurfaceLight = Color(0xFF181C20)
-val SlateSurfaceVariantLight = Color(0xFFDFE3EB)
-val SlateOnSurfaceVariantLight = Color(0xFF43474E)
-val SlateOutlineLight = Color(0xFF73777F)
-val SlateOutlineVariantLight = Color(0xFFC3C7CF)
+val SlateBackgroundLight = Color(0xFFFCF8F6)
+val SlateOnBackgroundLight = Color(0xFF201A18)
+val SlateSurfaceLight = Color(0xFFFCF8F6)
+val SlateOnSurfaceLight = Color(0xFF201A18)
+val SlateSurfaceVariantLight = Color(0xFFF0DFD8)
+val SlateOnSurfaceVariantLight = Color(0xFF52443E)
+val SlateOutlineLight = Color(0xFF84746D)
+val SlateOutlineVariantLight = Color(0xFFD7C3BC)
 
-// Tonal Surface Elevation Ladder (Light)
 val SurfaceContainerLowestLight = Color(0xFFFFFFFF)
-val SurfaceContainerLowLight = Color(0xFFF0F4F8)
-val SurfaceContainerLight = Color(0xFFEAEFF5)
-val SurfaceContainerHighLight = Color(0xFFE4E9F0)
-val SurfaceContainerHighestLight = Color(0xFFDCE2EB)
+val SurfaceContainerLowLight = Color(0xFFF7F1EE)
+val SurfaceContainerLight = Color(0xFFF1E9E5)
+val SurfaceContainerHighLight = Color(0xFFEBE2DE)
+val SurfaceContainerHighestLight = Color(0xFFE5DBD6)

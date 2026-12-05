@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
-            NetGuardTheme(darkTheme = true, dynamicColor = true) {
+            NetGuardTheme(darkTheme = true, dynamicColor = false) {
                 NetGuardApp(
                     launchAction = pendingLaunchAction,
                     onConsumeLaunchAction = { pendingLaunchAction = null },

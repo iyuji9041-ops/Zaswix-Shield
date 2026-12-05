@@ -74,13 +74,12 @@ private val NetGuardLightColorScheme = lightColorScheme(
 )
 
 /**
- * Material 3 theme defaulting to Dark Mode with Android 12+ Dynamic Color support
- * and a neutral slate-blue tonal surface fallback.
+ * Material 3 theme using the exact Zaswix Shield warm espresso & peach pill palette.
  */
 @Composable
 fun NetGuardTheme(
     darkTheme: Boolean = true,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = when {
@@ -105,7 +104,7 @@ fun NetGuardTheme(
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = true,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     NetGuardTheme(darkTheme = darkTheme, dynamicColor = dynamicColor, content = content)
