@@ -3,106 +3,40 @@ package com.zaswix.shield.data.network
 import android.app.usage.NetworkStatsManager
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.TrafficStats
 import com.zaswix.shield.data.stats.NetworkStatsRepository
+import java.util.Calendar
 
-/**
- * Splits data usage by the network it was used on (Wi-Fi name, 4G, 5G ...).
- *
- * How it works: Android only reports totals per transport (Mobile / Wi-Fi). So we log
- * "sessions" - a time window plus which network was active - and, when a session closes, ask
- * NetworkStatsManager how many bytes that transport moved during exactly that window.
- *
- * Accuracy note: the kernel stores traffic in roughly hourly buckets, so a very short session
- * is an estimate. Totals over a day or week stay close to reality.
- */
-object NetworkUsageTracker {
+/** Read-only source of live kernel counters and historical NetworkStatsManager fallback. */
+internal interface TrafficCounterSource {
+    fun readLiveBytes(kind: NetKind): Pair<Long, Long>?
+    fun readHistoricalBytes(app: Context, kind: NetKind, startMs: Long, endMs: Long): Pair<Long, Long>
+}
 
-    private const val MIN_SESSION_MS = 5_000L
-    private const val MAX_SESSIONS = 1_500
-    private const val RETENTION_MS = 45L * 24L * 60L * 60L * 1000L
-
-    /**
-     * Call on every network change and on periodic ticks. If the active network label differs
-     * from the open session, closes the old session (saving its bytes) and opens a new one.
-     * Calling it with no change is a cheap no-op.
-     */
-    @Synchronized
-    fun onNetworkMaybeChanged(context: Context) {
-        val app = context.applicationContext
-        val now = System.currentTimeMillis()
-        val store = NetworkSessionStore(app)
-        val current = NetworkLabelResolver.resolve(app)
-        val open = store.readOpen()
-
-        if (open != null && current != null &&
-            open.kind == current.kind && open.name == current.name
-        ) {
-            return
-        }
-
-        if (open != null) closeSession(app, store, open, now)
-
-        store.writeOpen(
-            current?.let { NetworkSessionStore.OpenSession(now, it.kind, it.name) },
-        )
-    }
-
-    /** Usage per network label inside [fromMs, toMs], biggest first. */
-    @Synchronized
-    fun usageByLabel(context: Context, fromMs: Long, toMs: Long): List<NetUsageRow> {
-        val app = context.applicationContext
-        val store = NetworkSessionStore(app)
-        val totals = LinkedHashMap<Pair<NetKind, String>, Long>()
-
-        for (s in store.readSessions()) {
-            if (s.endMs <= fromMs || s.startMs >= toMs) continue
-            val duration = (s.endMs - s.startMs).coerceAtLeast(1L)
-            val overlap = (minOf(s.endMs, toMs) - maxOf(s.startMs, fromMs)).coerceAtLeast(0L)
-            // A session crossing the window edge (e.g. started before midnight) counts pro-rata.
-            val share = if (overlap >= duration) {
-                s.totalBytes
-            } else {
-                (s.totalBytes.toDouble() * overlap / duration).toLong()
+internal object SystemTrafficCounterSource : TrafficCounterSource {
+    override fun readLiveBytes(kind: NetKind): Pair<Long, Long>? {
+        val mobileRx = TrafficStats.getMobileRxBytes()
+        val mobileTx = TrafficStats.getMobileTxBytes()
+        return when (kind) {
+            NetKind.MOBILE -> {
+                if (mobileRx < 0L || mobileTx < 0L) null else mobileRx to mobileTx
             }
-            val key = s.kind to s.name
-            totals[key] = (totals[key] ?: 0L) + share
-        }
-
-        // The still-running session has no stored bytes yet, so measure it live.
-        store.readOpen()?.let { open ->
-            val start = maxOf(open.startMs, fromMs)
-            if (toMs > start) {
-                val (rx, tx) = queryBytes(app, open.kind, start, toMs)
-                val key = open.kind to open.name
-                totals[key] = (totals[key] ?: 0L) + rx + tx
+            NetKind.WIFI -> {
+                val totalRx = TrafficStats.getTotalRxBytes()
+                val totalTx = TrafficStats.getTotalTxBytes()
+                if (totalRx < 0L || totalTx < 0L || mobileRx < 0L || mobileTx < 0L) {
+                    null
+                } else {
+                    (totalRx - mobileRx).coerceAtLeast(0L) to
+                        (totalTx - mobileTx).coerceAtLeast(0L)
+                }
             }
+            NetKind.OTHER -> null
         }
-
-        return totals.map { (key, bytes) -> NetUsageRow(key.first, key.second, bytes) }
-            .filter { it.totalBytes > 0L }
-            .sortedByDescending { it.totalBytes }
-    }
-
-    private fun closeSession(
-        app: Context,
-        store: NetworkSessionStore,
-        open: NetworkSessionStore.OpenSession,
-        endMs: Long,
-    ) {
-        // Ignore flapping blips (e.g. Wi-Fi reconnecting) - they carry no meaningful data.
-        if (endMs - open.startMs < MIN_SESSION_MS) return
-
-        val (rx, tx) = queryBytes(app, open.kind, open.startMs, endMs)
-        val cutoff = endMs - RETENTION_MS
-        val updated = (store.readSessions() +
-            NetSession(open.startMs, endMs, open.kind, open.name, rx, tx))
-            .filter { it.endMs >= cutoff }
-            .takeLast(MAX_SESSIONS)
-        store.writeSessions(updated)
     }
 
     @Suppress("DEPRECATION")
-    private fun queryBytes(
+    override fun readHistoricalBytes(
         app: Context,
         kind: NetKind,
         startMs: Long,
@@ -113,7 +47,6 @@ object NetworkUsageTracker {
             NetKind.MOBILE -> ConnectivityManager.TYPE_MOBILE
             NetKind.OTHER -> return 0L to 0L
         }
-        // Needs "Usage access"; without it we cannot measure bytes (sessions still log).
         if (!NetworkStatsRepository(app).hasUsageStatsPermission()) return 0L to 0L
         val manager = app.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
             ?: return 0L to 0L
@@ -124,4 +57,322 @@ object NetworkUsageTracker {
             0L to 0L
         }
     }
+}
+
+/**
+ * Splits data usage by the exact active network (Wi-Fi name, 2G, 3G, 4G, 5G).
+ *
+ * Uses live kernel [TrafficStats] byte deltas whenever the network changes, on periodic ticks,
+ * on shutdown, and on UI refresh so short or frequent 4G <-> 5G transitions are measured to the
+ * exact byte instead of relying on Android's coarse hourly NetworkStatsManager buckets.
+ * Falls back to NetworkStatsManager only if a device reports TrafficStats.UNSUPPORTED (-1).
+ */
+object NetworkUsageTracker {
+
+    private const val MIN_SESSION_MS = 1_500L
+    private const val MAX_SESSIONS = 1_500
+    private const val RETENTION_MS = 45L * 24L * 60L * 60L * 1000L
+
+    /**
+     * Call on every network change, periodic worker tick, shutdown, and UI refresh.
+     * Flushes the live TrafficStats delta into the open session, handles local midnight rollover,
+     * and rotates sessions whenever the active network label changes (e.g. 4G -> 5G).
+     */
+    @Synchronized
+    fun onNetworkMaybeChanged(context: Context) {
+        val app = context.applicationContext
+        CellularGenerationMonitor.ensureRegistered(app)
+        updateState(
+            app = app,
+            store = NetworkSessionStore(app),
+            current = NetworkLabelResolver.resolve(app),
+            now = System.currentTimeMillis(),
+            counterSource = SystemTrafficCounterSource,
+        )
+    }
+
+    /** Alias to explicitly checkpoint live TrafficStats deltas before shutdown or refresh. */
+    @Synchronized
+    fun checkpoint(context: Context) {
+        onNetworkMaybeChanged(context)
+    }
+
+    internal fun updateState(
+        app: Context,
+        store: NetworkSessionStore,
+        current: NetLabel?,
+        now: Long,
+        counterSource: TrafficCounterSource,
+    ) {
+        val open = store.readOpen()
+
+        if (open != null && current != null &&
+            open.kind == current.kind && open.name == current.name
+        ) {
+            val rotated = flushAndRollMidnight(app, store, open, now, counterSource)
+            store.writeOpen(rotated)
+            return
+        }
+
+        if (open != null) {
+            closeSession(app, store, open, now, counterSource)
+        }
+
+        store.writeOpen(
+            current?.let { createOpenSession(now, it.kind, it.name, counterSource) },
+        )
+    }
+
+    /** Usage per network label inside [fromMs, toMs], biggest first. */
+    @Synchronized
+    fun usageByLabel(context: Context, fromMs: Long, toMs: Long): List<NetUsageRow> {
+        val app = context.applicationContext
+        return usageByLabel(
+            app = app,
+            store = NetworkSessionStore(app),
+            fromMs = fromMs,
+            toMs = toMs,
+            counterSource = SystemTrafficCounterSource,
+        )
+    }
+
+    internal fun usageByLabel(
+        app: Context,
+        store: NetworkSessionStore,
+        fromMs: Long,
+        toMs: Long,
+        counterSource: TrafficCounterSource,
+    ): List<NetUsageRow> {
+        val totals = LinkedHashMap<Pair<NetKind, String>, Long>()
+
+        for (s in store.readSessions()) {
+            if (s.endMs <= fromMs || s.startMs >= toMs) continue
+            val duration = (s.endMs - s.startMs).coerceAtLeast(1L)
+            val overlap = (minOf(s.endMs, toMs) - maxOf(s.startMs, fromMs)).coerceAtLeast(0L)
+            val share = if (overlap >= duration) {
+                s.totalBytes
+            } else {
+                (s.totalBytes.toDouble() * overlap / duration).toLong()
+            }
+            val key = s.kind to s.name
+            totals[key] = (totals[key] ?: 0L) + share
+        }
+
+        store.readOpen()?.let { open ->
+            val endMs = maxOf(toMs, open.startMs)
+            val (rx, tx) = measureOpenBytes(app, open, fromMs, endMs, counterSource)
+            if (rx + tx > 0L) {
+                val key = open.kind to open.name
+                totals[key] = (totals[key] ?: 0L) + rx + tx
+            }
+        }
+
+        return totals.map { (key, bytes) -> NetUsageRow(key.first, key.second, bytes) }
+            .filter { it.totalBytes > 0L }
+            .sortedByDescending { it.totalBytes }
+    }
+
+    private fun createOpenSession(
+        now: Long,
+        kind: NetKind,
+        name: String,
+        counterSource: TrafficCounterSource,
+    ): NetworkSessionStore.OpenSession {
+        val live = counterSource.readLiveBytes(kind)
+        return if (live != null) {
+            NetworkSessionStore.OpenSession(
+                startMs = now,
+                kind = kind,
+                name = name,
+                baseRx = live.first,
+                baseTx = live.second,
+                accRx = 0L,
+                accTx = 0L,
+                usesTrafficStats = true,
+            )
+        } else {
+            NetworkSessionStore.OpenSession(
+                startMs = now,
+                kind = kind,
+                name = name,
+                usesTrafficStats = false,
+            )
+        }
+    }
+
+    private fun flushOpenDelta(
+        app: Context,
+        open: NetworkSessionStore.OpenSession,
+        now: Long,
+        counterSource: TrafficCounterSource,
+    ): NetworkSessionStore.OpenSession {
+        val live = counterSource.readLiveBytes(open.kind) ?: return open
+        if (!open.usesTrafficStats) {
+            // Upgraded from legacy OpenSession without baseline: preserve historical portion cleanly.
+            val (histRx, histTx) = counterSource.readHistoricalBytes(app, open.kind, open.startMs, now)
+            return open.copy(
+                baseRx = live.first,
+                baseTx = live.second,
+                accRx = open.accRx + histRx.coerceAtLeast(0L),
+                accTx = open.accTx + histTx.coerceAtLeast(0L),
+                usesTrafficStats = true,
+            )
+        }
+        val deltaRx = deltaSinceBaseline(open.baseRx, live.first)
+        val deltaTx = deltaSinceBaseline(open.baseTx, live.second)
+        return open.copy(
+            baseRx = live.first,
+            baseTx = live.second,
+            accRx = open.accRx + deltaRx,
+            accTx = open.accTx + deltaTx,
+        )
+    }
+
+    private fun flushAndRollMidnight(
+        app: Context,
+        store: NetworkSessionStore,
+        open: NetworkSessionStore.OpenSession,
+        now: Long,
+        counterSource: TrafficCounterSource,
+    ): NetworkSessionStore.OpenSession {
+        val live = counterSource.readLiveBytes(open.kind)
+        val todayMidnight = startOfLocalDay(now)
+        if (open.startMs >= todayMidnight) {
+            return flushOpenDelta(app, open, now, counterSource)
+        }
+
+        // Split pre-midnight flushed bytes into a closed session so Today's 4G/5G stays clean.
+        if (open.usesTrafficStats && live != null) {
+            val deltaRx = deltaSinceBaseline(open.baseRx, live.first)
+            val deltaTx = deltaSinceBaseline(open.baseTx, live.second)
+            if (open.accRx > 0L || open.accTx > 0L) {
+                appendClosedSession(
+                    store = store,
+                    session = NetSession(
+                        startMs = open.startMs,
+                        endMs = todayMidnight,
+                        kind = open.kind,
+                        name = open.name,
+                        rxBytes = open.accRx,
+                        txBytes = open.accTx,
+                    ),
+                    now = now,
+                )
+            }
+            return NetworkSessionStore.OpenSession(
+                startMs = todayMidnight,
+                kind = open.kind,
+                name = open.name,
+                baseRx = live.first,
+                baseTx = live.second,
+                accRx = deltaRx,
+                accTx = deltaTx,
+                usesTrafficStats = true,
+            )
+        }
+
+        // Legacy fallback when TrafficStats is unsupported.
+        val (histRx, histTx) = counterSource.readHistoricalBytes(app, open.kind, open.startMs, todayMidnight)
+        if (histRx > 0L || histTx > 0L) {
+            appendClosedSession(
+                store = store,
+                session = NetSession(
+                    startMs = open.startMs,
+                    endMs = todayMidnight,
+                    kind = open.kind,
+                    name = open.name,
+                    rxBytes = histRx,
+                    txBytes = histTx,
+                ),
+                now = now,
+            )
+        }
+        return createOpenSession(todayMidnight, open.kind, open.name, counterSource)
+    }
+
+    private fun measureOpenBytes(
+        app: Context,
+        open: NetworkSessionStore.OpenSession,
+        fromMs: Long,
+        toMs: Long,
+        counterSource: TrafficCounterSource,
+    ): Pair<Long, Long> {
+        if (toMs <= open.startMs || toMs <= fromMs) return 0L to 0L
+        val totalRxTx = if (open.usesTrafficStats) {
+            val live = counterSource.readLiveBytes(open.kind)
+            if (live != null) {
+                val deltaRx = deltaSinceBaseline(open.baseRx, live.first)
+                val deltaTx = deltaSinceBaseline(open.baseTx, live.second)
+                (open.accRx + deltaRx) to (open.accTx + deltaTx)
+            } else {
+                open.accRx to open.accTx
+            }
+        } else {
+            counterSource.readHistoricalBytes(app, open.kind, maxOf(open.startMs, fromMs), toMs)
+        }
+
+        if (!open.usesTrafficStats || fromMs <= open.startMs) return totalRxTx
+
+        // Pro-rata share if the queried window started after this open session began.
+        val duration = (toMs - open.startMs).coerceAtLeast(1L)
+        val overlap = (toMs - fromMs).coerceAtLeast(0L)
+        val ratio = (overlap.toDouble() / duration.toDouble()).coerceIn(0.0, 1.0)
+        return (totalRxTx.first * ratio).toLong() to (totalRxTx.second * ratio).toLong()
+    }
+
+    private fun closeSession(
+        app: Context,
+        store: NetworkSessionStore,
+        open: NetworkSessionStore.OpenSession,
+        endMs: Long,
+        counterSource: TrafficCounterSource,
+    ) {
+        val flushed = flushOpenDelta(app, open, endMs, counterSource)
+        val (rx, tx) = if (flushed.usesTrafficStats) {
+            flushed.accRx to flushed.accTx
+        } else {
+            if (endMs - open.startMs < MIN_SESSION_MS) return
+            counterSource.readHistoricalBytes(app, open.kind, open.startMs, endMs)
+        }
+
+        if (rx + tx <= 0L && endMs - open.startMs < MIN_SESSION_MS) return
+        if (rx + tx <= 0L) return
+
+        appendClosedSession(
+            store = store,
+            session = NetSession(open.startMs, endMs, open.kind, open.name, rx, tx),
+            now = endMs,
+        )
+    }
+
+    private fun appendClosedSession(
+        store: NetworkSessionStore,
+        session: NetSession,
+        now: Long,
+    ) {
+        val cutoff = now - RETENTION_MS
+        val updated = (store.readSessions() + session)
+            .filter { it.endMs >= cutoff }
+            .takeLast(MAX_SESSIONS)
+        store.writeSessions(updated)
+    }
+
+    private fun deltaSinceBaseline(baseline: Long, current: Long): Long {
+        if (current < 0L) return 0L
+        return if (baseline >= 0L && current >= baseline) {
+            current - baseline
+        } else {
+            // Device rebooted cleanly/uncleanly while session remained open -> counters restarted at 0.
+            current
+        }
+    }
+
+    private fun startOfLocalDay(timeMs: Long): Long =
+        Calendar.getInstance().apply {
+            timeInMillis = timeMs
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
 }

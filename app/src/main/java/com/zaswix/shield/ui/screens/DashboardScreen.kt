@@ -3,6 +3,8 @@ package com.zaswix.shield.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +22,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Tune
@@ -45,9 +50,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,11 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zaswix.shield.R
 import com.zaswix.shield.data.firewall.BlockNetworkMode
@@ -80,10 +85,12 @@ import com.zaswix.shield.ui.components.AppDetailCard
 import com.zaswix.shield.ui.theme.MetricLargeStyle
 import com.zaswix.shield.ui.theme.MetricMediumStyle
 import com.zaswix.shield.ui.theme.MetricSmallStyle
+import kotlin.math.roundToInt
 
 /**
- * Primary overview screen displaying the master local firewall switch, Mobile vs. Wi-Fi
- * historical usage totals, daily mobile quota progress, and top data-consuming apps.
+ * Primary overview screen implementing the prototype layout: master firewall control,
+ * pill interval selector, Mobile/Wi-Fi cards with DL/UL pills, combined Daily Mobile Quota +
+ * Usage by network card, standalone breach auto-enable card, and Top Data Consumers.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,7 +121,12 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
                 .testTag("dashboard_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 104.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (!uiState.hasUsageAccess) {
@@ -183,22 +195,22 @@ fun DashboardScreen(
                 }
             }
 
-            item(key = "network_breakdown_card") {
-                NetworkBreakdownCard(
-                    rows = uiState.networkBreakdown,
-                    hasPermission = uiState.hasNetworkDetailPermission,
-                    onRequestPermissions = onRequestNetworkDetails,
-                )
-            }
-
             item(key = "daily_quota_card") {
-                DailyQuotaCard(
+                DailyQuotaAndNetworkCard(
                     todayMobileBytes = uiState.todayMobileBytes,
                     dailyQuotaMb = uiState.dailyQuotaMb,
                     progress = uiState.dailyQuotaProgress,
                     isBreached = uiState.isQuotaBreached,
-                    autoBlockOnBreach = uiState.autoBlockOnQuotaBreach,
+                    networkRows = uiState.networkBreakdown,
+                    hasNetworkPermission = uiState.hasNetworkDetailPermission,
                     onEditQuotaClick = { showQuotaDialog = true },
+                    onRequestNetworkPermissions = onRequestNetworkDetails,
+                )
+            }
+
+            item(key = "auto_enable_breach_card") {
+                AutoEnableBreachCard(
+                    autoBlockOnBreach = uiState.autoBlockOnQuotaBreach,
                     onToggleAutoBlock = onToggleAutoBlockOnBreach,
                 )
             }
@@ -213,14 +225,25 @@ fun DashboardScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.top_apps_section_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    TextButton(
+                    Surface(
                         onClick = onNavigateToApps,
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        ),
                         modifier = Modifier.testTag("top_apps_manage_all_button"),
                     ) {
-                        Text(text = stringResource(R.string.top_apps_view_all))
+                        Text(
+                            text = stringResource(R.string.top_apps_view_all),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
                     }
                 }
             }
@@ -238,6 +261,7 @@ fun DashboardScreen(
                         app = app,
                         iconCache = iconCache,
                         isBlocked = app.packageName in uiState.blockedPackages,
+                        isQuotaBlocked = app.packageName in uiState.quotaBlockPackages,
                         maxUsageBytes = uiState.maxAppUsageBytes,
                         showPackageName = false,
                         onToggleBlocked = { onToggleAppBlocked(app.packageName) },
@@ -246,7 +270,7 @@ fun DashboardScreen(
             }
 
             item(key = "bottom_spacer") {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -264,118 +288,12 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun NetworkBreakdownCard(
-    rows: List<NetUsageRow>,
-    hasPermission: Boolean,
-    onRequestPermissions: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ElevatedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("network_breakdown_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.net_breakdown_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            if (rows.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.net_breakdown_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                val maxBytes = rows.maxOf { it.totalBytes }.coerceAtLeast(1L)
-                rows.forEach { row ->
-                    val tint = if (row.kind == NetKind.WIFI) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (row.kind == NetKind.WIFI) {
-                                    Icons.Rounded.Wifi
-                                } else {
-                                    Icons.Rounded.SignalCellularAlt
-                                },
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = row.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = ByteFormatters.formatBytes(row.totalBytes),
-                                style = MetricSmallStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { row.totalBytes.toFloat() / maxBytes.toFloat() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = tint,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            strokeCap = StrokeCap.Round,
-                        )
-                    }
-                }
-            }
-
-            if (!hasPermission) {
-                Text(
-                    text = stringResource(R.string.net_breakdown_permission_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FilledTonalButton(onClick = onRequestPermissions) {
-                    Text(text = stringResource(R.string.net_breakdown_permission_button))
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.net_breakdown_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun UsageAccessBannerCard(onOpenPermissions: () -> Unit) {
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("usage_access_banner"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
@@ -425,11 +343,11 @@ private fun VpnConflictNoticeCard(onDismiss: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_conflict_notice_card"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
         Row(
             modifier = Modifier
@@ -469,7 +387,7 @@ private fun VpnErrorBannerCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_error_banner"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
         ),
@@ -501,7 +419,6 @@ private fun VpnErrorBannerCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FirewallMasterCard(
     isActive: Boolean,
@@ -514,9 +431,9 @@ private fun FirewallMasterCard(
 ) {
     val isActivelyProtecting = isActive && effectiveBlockedCount > 0 && isBlockingCurrentTransport
     val containerColor = if (isActivelyProtecting) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
 
     val statusBadgeRes = when {
@@ -525,18 +442,25 @@ private fun FirewallMasterCard(
         else -> R.string.firewall_status_standby
     }
 
-    ElevatedCard(
+    OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("firewall_master_card"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = containerColor),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isActivelyProtecting) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            },
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -549,13 +473,17 @@ private fun FirewallMasterCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                         color = if (isActivelyProtecting) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHigh
                         },
-                        modifier = Modifier.size(46.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        ),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -568,9 +496,9 @@ private fun FirewallMasterCard(
                                 tint = if (isActivelyProtecting) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.primary
                                 },
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -582,11 +510,13 @@ private fun FirewallMasterCard(
                         ) {
                             Text(
                                 text = stringResource(R.string.firewall_card_title),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(50),
                                 color = if (isActivelyProtecting) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
@@ -640,56 +570,22 @@ private fun FirewallMasterCard(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(modifier = Modifier.height(12.dp))
 
+            // Horizontal inline stat pills matching prototype ("Blocked apps   0" | "Dropped pkts   0")
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                InlineStatPill(
+                    label = stringResource(R.string.firewall_blocked_apps_label),
+                    value = effectiveBlockedCount.toString(),
                     modifier = Modifier.weight(1f),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.firewall_blocked_apps_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = effectiveBlockedCount.toString(),
-                            style = MetricMediumStyle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
+                InlineStatPill(
+                    label = stringResource(R.string.firewall_dropped_packets_label),
+                    value = ByteFormatters.formatPacketCount(droppedPackets),
                     modifier = Modifier.weight(1f),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.firewall_dropped_packets_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = ByteFormatters.formatPacketCount(droppedPackets),
-                            style = MetricMediumStyle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -702,53 +598,145 @@ private fun FirewallMasterCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             val modes = BlockNetworkMode.entries
-            SingleChoiceSegmentedButtonRow(
+            CapsuleSegmentedControl(
+                items = modes,
+                selectedItem = blockNetworkMode,
+                onSelectItem = onSelectBlockNetworkMode,
+                labelProvider = { stringResource(it.labelRes) },
+                itemTestTag = { "block_network_mode_${it.name.lowercase()}" },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("block_network_mode_row"),
-            ) {
-                modes.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = mode == blockNetworkMode,
-                        onClick = { onSelectBlockNetworkMode(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                        modifier = Modifier.testTag("block_network_mode_${mode.name.lowercase()}"),
-                    ) {
-                        Text(
-                            text = stringResource(mode.labelRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InlineStatPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = value,
+                style = MetricMediumStyle.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
 @Composable
 private fun IntervalSelectorRow(
     selected: UsageInterval,
     onSelect: (UsageInterval) -> Unit,
 ) {
-    val intervals = UsageInterval.entries
-    SingleChoiceSegmentedButtonRow(
+    CapsuleSegmentedControl(
+        items = UsageInterval.entries,
+        selectedItem = selected,
+        onSelectItem = onSelect,
+        labelProvider = { stringResource(it.labelRes) },
+        itemTestTag = { "interval_button_${it.name.lowercase()}" },
         modifier = Modifier
             .fillMaxWidth()
             .testTag("interval_segmented_row"),
+    )
+}
+
+@Composable
+private fun <T> CapsuleSegmentedControl(
+    items: List<T>,
+    selectedItem: T,
+    onSelectItem: (T) -> Unit,
+    labelProvider: @Composable (T) -> String,
+    itemTestTag: (T) -> String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
-        intervals.forEachIndexed { index, interval ->
-            SegmentedButton(
-                selected = interval == selected,
-                onClick = { onSelect(interval) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = intervals.size),
-                modifier = Modifier.testTag("interval_button_${interval.name.lowercase()}"),
-            ) {
-                Text(
-                    text = stringResource(interval.labelRes),
-                    style = MaterialTheme.typography.labelLarge,
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val isSelected = item == selectedItem
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSelectItem(item) }
+                        .testTag(itemTestTag(item)),
+                    shape = RoundedCornerShape(50),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    border = if (isSelected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    } else {
+                        null
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = labelProvider(item),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -759,16 +747,16 @@ private fun TrafficSummaryCard(
     title: String,
     breakdown: TrafficBreakdown,
     icon: ImageVector,
-    accentTint: androidx.compose.ui.graphics.Color,
+    accentTint: Color,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(
+    OutlinedCard(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.elevatedCardColors(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.outlinedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Column(
             modifier = Modifier
@@ -780,42 +768,47 @@ private fun TrafficSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accentTint,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentTint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
 
             Text(
                 text = ByteFormatters.formatBytes(breakdown.totalBytes),
-                style = MetricLargeStyle,
+                style = MetricLargeStyle.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricChipBadge(
                     text = stringResource(
                         R.string.label_received_short,
                         ByteFormatters.formatBytes(breakdown.rxBytes),
                     ),
-                    style = MetricSmallStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
+                MetricChipBadge(
                     text = stringResource(
                         R.string.label_transmitted_short,
                         ByteFormatters.formatBytes(breakdown.txBytes),
                     ),
-                    style = MetricSmallStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -823,14 +816,31 @@ private fun TrafficSummaryCard(
 }
 
 @Composable
-private fun DailyQuotaCard(
+private fun MetricChipBadge(text: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+    ) {
+        Text(
+            text = text,
+            style = MetricSmallStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun DailyQuotaAndNetworkCard(
     todayMobileBytes: Long,
     dailyQuotaMb: Long,
     progress: Float,
     isBreached: Boolean,
-    autoBlockOnBreach: Boolean,
+    networkRows: List<NetUsageRow>,
+    hasNetworkPermission: Boolean,
     onEditQuotaClick: () -> Unit,
-    onToggleAutoBlock: (Boolean) -> Unit,
+    onRequestNetworkPermissions: () -> Unit,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
@@ -850,15 +860,17 @@ private fun DailyQuotaCard(
         else -> MaterialTheme.colorScheme.primary
     }
 
-    ElevatedCard(
+    val percentUsed = (progress * 100f).roundToInt().coerceIn(0, 100)
+
+    OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("daily_quota_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Column(
             modifier = Modifier
@@ -871,10 +883,13 @@ private fun DailyQuotaCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = stringResource(R.string.quota_card_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
@@ -884,18 +899,33 @@ private fun DailyQuotaCard(
                     )
                 }
 
-                FilledTonalButton(
+                Surface(
                     onClick = onEditQuotaClick,
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
                     modifier = Modifier.testTag("edit_quota_button"),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = stringResource(R.string.cd_quota_settings),
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.quota_edit_button))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.cd_quota_settings),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.quota_edit_button),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
 
@@ -911,48 +941,184 @@ private fun DailyQuotaCard(
                     strokeCap = StrokeCap.Round,
                 )
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.quota_usage_summary,
+                            ByteFormatters.formatBytes(todayMobileBytes),
+                            ByteFormatters.formatMb(dailyQuotaMb),
+                        ),
+                        style = MetricSmallStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "$percentUsed%",
+                        style = MetricSmallStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = progressColor,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("network_breakdown_card"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
-                    text = stringResource(
-                        R.string.quota_usage_summary,
-                        ByteFormatters.formatBytes(todayMobileBytes),
-                        ByteFormatters.formatMb(dailyQuotaMb),
-                    ),
-                    style = MetricSmallStyle,
+                    text = stringResource(R.string.net_breakdown_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                if (networkRows.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.net_breakdown_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val maxBytes = networkRows.maxOf { it.totalBytes }.coerceAtLeast(1L)
+                    networkRows.forEach { row ->
+                        val tint = if (row.kind == NetKind.WIFI) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (row.kind == NetKind.WIFI) {
+                                        Icons.Rounded.Wifi
+                                    } else {
+                                        Icons.Rounded.SignalCellularAlt
+                                    },
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = row.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = ByteFormatters.formatBytes(row.totalBytes),
+                                    style = MetricSmallStyle.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { row.totalBytes.toFloat() / maxBytes.toFloat() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = tint,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                strokeCap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                }
+
+                if (!hasNetworkPermission) {
+                    Text(
+                        text = stringResource(R.string.net_breakdown_permission_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FilledTonalButton(onClick = onRequestNetworkPermissions) {
+                        Text(text = stringResource(R.string.net_breakdown_permission_button))
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.net_breakdown_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoEnableBreachCard(
+    autoBlockOnBreach: Boolean,
+    onToggleAutoBlock: (Boolean) -> Unit,
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                ),
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = null,
+                        tint = if (autoBlockOnBreach) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.quota_auto_block_label),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.quota_auto_block_desc),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.quota_auto_block_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.quota_auto_block_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Switch(
-                    checked = autoBlockOnBreach,
-                    onCheckedChange = onToggleAutoBlock,
-                    modifier = Modifier.testTag("auto_block_quota_switch"),
-                )
-            }
+            Switch(
+                checked = autoBlockOnBreach,
+                onCheckedChange = onToggleAutoBlock,
+                modifier = Modifier.testTag("auto_block_quota_switch"),
+            )
         }
     }
 }
@@ -961,11 +1127,11 @@ private fun DailyQuotaCard(
 private fun EmptyUsageCard() {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Column(
             modifier = Modifier

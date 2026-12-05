@@ -2,6 +2,7 @@ package com.zaswix.shield.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,30 +35,35 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zaswix.shield.R
 import com.zaswix.shield.data.stats.AppIconCache
+import com.zaswix.shield.ui.AppFilterMode
 import com.zaswix.shield.ui.NetGuardUiState
 import com.zaswix.shield.ui.components.AppDetailCard
 
 /**
- * Searchable per-application network control screen powered by stable-key LazyColumn
- * and the reusable [AppDetailCard] composable for smooth 60/120fps scrolling.
+ * Searchable per-application network control screen styled to the prototype UI with
+ * All / Allowed / Blocked pill tabs, secondary System / Sort / Clear chips, and
+ * expandable compact [AppDetailCard] rows above the floating pill dock.
  */
 @Composable
 fun AppsControlScreen(
     uiState: NetGuardUiState,
     iconCache: AppIconCache,
     onSearchQueryChange: (String) -> Unit,
+    onSelectFilterMode: (AppFilterMode) -> Unit,
     onToggleShowSystemApps: () -> Unit,
-    onToggleShowBlockedOnly: () -> Unit,
     onToggleSortByUsage: () -> Unit,
     onToggleAppBlocked: (String) -> Unit,
     onToggleAppQuotaBlocked: (String) -> Unit,
@@ -76,11 +82,10 @@ fun AppsControlScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
         ) {
-            // Sticky search and filter controls
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
@@ -112,26 +117,69 @@ fun AppsControlScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("apps_search_field"),
                 )
 
+                // Prototype Primary Filter Row: All (N) | Allowed | Blocked + X Blocked
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PrototypeFilterPill(
+                            label = stringResource(R.string.filter_all_count, uiState.totalVisibleAppsCount),
+                            selected = uiState.appFilterMode == AppFilterMode.ALL,
+                            onClick = { onSelectFilterMode(AppFilterMode.ALL) },
+                            modifier = Modifier.testTag("filter_mode_all_chip"),
+                        )
+                        PrototypeFilterPill(
+                            label = stringResource(R.string.filter_allowed),
+                            selected = uiState.appFilterMode == AppFilterMode.ALLOWED,
+                            onClick = { onSelectFilterMode(AppFilterMode.ALLOWED) },
+                            modifier = Modifier.testTag("filter_mode_allowed_chip"),
+                        )
+                        PrototypeFilterPill(
+                            label = stringResource(R.string.filter_blocked),
+                            selected = uiState.appFilterMode == AppFilterMode.BLOCKED,
+                            onClick = { onSelectFilterMode(AppFilterMode.BLOCKED) },
+                            modifier = Modifier.testTag("filter_blocked_only_chip"),
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.apps_blocked_count_badge, uiState.blockedPackages.size),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+
+                // Compact secondary utility bar: System apps, Sort, Clear All
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FilterChip(
                         selected = uiState.showSystemApps,
                         onClick = onToggleShowSystemApps,
+                        shape = RoundedCornerShape(50),
                         label = { Text(stringResource(R.string.filter_system_apps)) },
                         leadingIcon = {
                             Icon(
@@ -144,22 +192,9 @@ fun AppsControlScreen(
                     )
 
                     FilterChip(
-                        selected = uiState.showBlockedOnly,
-                        onClick = onToggleShowBlockedOnly,
-                        label = { Text(stringResource(R.string.filter_blocked_only)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Block,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                        modifier = Modifier.testTag("filter_blocked_only_chip"),
-                    )
-
-                    FilterChip(
                         selected = true,
                         onClick = onToggleSortByUsage,
+                        shape = RoundedCornerShape(50),
                         label = {
                             Text(
                                 stringResource(
@@ -180,29 +215,19 @@ fun AppsControlScreen(
                         },
                         modifier = Modifier.testTag("filter_sort_chip"),
                     )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.apps_count_summary,
-                            uiState.filteredApps.size,
-                            uiState.blockedPackages.size,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
 
                     if (uiState.blockedPackages.isNotEmpty()) {
                         TextButton(
                             onClick = onClearAllBlocked,
                             modifier = Modifier.testTag("clear_all_blocked_button"),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
                             Text(text = stringResource(R.string.apps_block_all_clear))
                         }
                     }
@@ -218,9 +243,9 @@ fun AppsControlScreen(
                 ) {
                     OutlinedCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.outlinedCardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
                         border = BorderStroke(
                             1.dp,
@@ -262,7 +287,7 @@ fun AppsControlScreen(
                         start = 16.dp,
                         end = 16.dp,
                         top = 4.dp,
-                        bottom = 24.dp,
+                        bottom = 104.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -289,5 +314,44 @@ fun AppsControlScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PrototypeFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            },
+        ),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }

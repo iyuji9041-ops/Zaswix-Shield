@@ -31,6 +31,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class AppFilterMode {
+    ALL,
+    ALLOWED,
+    BLOCKED,
+}
+
 /**
  * Immutable UI state consumed by DashboardScreen, AppsControlScreen, and PermissionsOnboardingSheet.
  */
@@ -42,6 +48,8 @@ data class NetGuardUiState(
     val allApps: List<AppNetworkUsage> = emptyList(),
     val networkBreakdown: List<NetUsageRow> = emptyList(),
     val hasNetworkDetailPermission: Boolean = false,
+    val appFilterMode: AppFilterMode = AppFilterMode.ALL,
+    val totalVisibleAppsCount: Int = 0,
     val filteredApps: List<AppNetworkUsage> = emptyList(),
     val topConsumers: List<AppNetworkUsage> = emptyList(),
     val blockedPackages: Set<String> = emptySet(),
@@ -106,7 +114,7 @@ private data class StatsSlice(
 private data class FilterSlice(
     val searchQuery: String = "",
     val showSystemApps: Boolean = false,
-    val showBlockedOnly: Boolean = false,
+    val appFilterMode: AppFilterMode = AppFilterMode.ALL,
     val sortByUsage: Boolean = true,
 )
 
@@ -172,17 +180,22 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             todayKey = todayKey,
         )
 
-        val visibleApps = stats.allApps.asSequence()
+        val baseVisibleApps = stats.allApps.asSequence()
             .filter { app -> filter.showSystemApps || !app.isSystemApp }
-            .filter { app ->
-                !filter.showBlockedOnly ||
-                    app.packageName in prefs.blockedPackages ||
-                    app.packageName in prefs.quotaBlockPackages
-            }
             .filter { app ->
                 query.isEmpty() ||
                     app.appName.contains(query, ignoreCase = true) ||
                     app.packageName.contains(query, ignoreCase = true)
+            }
+            .toList()
+
+        val visibleApps = baseVisibleApps.asSequence()
+            .filter { app ->
+                when (filter.appFilterMode) {
+                    AppFilterMode.ALL -> true
+                    AppFilterMode.ALLOWED -> app.packageName !in prefs.blockedPackages
+                    AppFilterMode.BLOCKED -> app.packageName in prefs.blockedPackages
+                }
             }
             .let { seq ->
                 if (filter.sortByUsage) {
@@ -199,6 +212,11 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
         val topConsumers = stats.allApps
             .asSequence()
             .filter { it.totalBytes > 0L }
+            .sortedWith(
+                compareBy<AppNetworkUsage> { it.isSystemApp }
+                    .thenByDescending { it.totalBytes },
+            )
+            .distinctBy { it.uid }
             .sortedByDescending { it.totalBytes }
             .take(5)
             .toList()
@@ -211,6 +229,8 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             allApps = stats.allApps,
             networkBreakdown = stats.networkBreakdown,
             hasNetworkDetailPermission = perms.hasNetworkDetailPermission,
+            appFilterMode = filter.appFilterMode,
+            totalVisibleAppsCount = baseVisibleApps.size,
             filteredApps = visibleApps,
             topConsumers = topConsumers,
             blockedPackages = prefs.blockedPackages,
@@ -230,7 +250,7 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             hasNotificationPermission = perms.hasNotificationPermission,
             searchQuery = filter.searchQuery,
             showSystemApps = filter.showSystemApps,
-            showBlockedOnly = filter.showBlockedOnly,
+            showBlockedOnly = filter.appFilterMode == AppFilterMode.BLOCKED,
             sortByUsage = filter.sortByUsage,
             isLoading = stats.isLoading,
         )
@@ -400,10 +420,17 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun setAppFilterMode(mode: AppFilterMode) {
+        filterSlice.value = filterSlice.value.copy(appFilterMode = mode)
+    }
+
     fun toggleShowBlockedOnly() {
-        filterSlice.value = filterSlice.value.copy(
-            showBlockedOnly = !filterSlice.value.showBlockedOnly,
-        )
+        val next = if (filterSlice.value.appFilterMode == AppFilterMode.BLOCKED) {
+            AppFilterMode.ALL
+        } else {
+            AppFilterMode.BLOCKED
+        }
+        filterSlice.value = filterSlice.value.copy(appFilterMode = next)
     }
 
     fun toggleSortByUsage() {

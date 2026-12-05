@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.VpnService
 import com.zaswix.shield.data.firewall.FirewallStateStore
 import com.zaswix.shield.data.network.NetworkTrackerRegistrar
+import com.zaswix.shield.data.network.NetworkUsageTracker
 import com.zaswix.shield.service.FirewallNotificationHelper
 import com.zaswix.shield.service.LocalFirewallVpnService
 import com.zaswix.shield.worker.QuotaCheckScheduler
@@ -23,11 +24,24 @@ import kotlinx.coroutines.withTimeout
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action
+        val appContext = context.applicationContext
+
+        if (action == Intent.ACTION_SHUTDOWN || action == ACTION_QUICKBOOT_POWEROFF) {
+            val pendingResult = goAsync()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                try {
+                    NetworkUsageTracker.checkpoint(appContext)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
             return
         }
 
-        val appContext = context.applicationContext
         QuotaCheckScheduler.schedulePeriodicCheck(appContext)
         // Network callback registrations vanish on reboot/update, so renew them here.
         NetworkTrackerRegistrar.registerAndSeed(appContext)
@@ -79,5 +93,6 @@ class BootCompletedReceiver : BroadcastReceiver() {
     private companion object {
         // Early-boot DataStore reads can be slow; goAsync() allows far more than the old 2 s.
         const val DATASTORE_READ_TIMEOUT_MS = 8_000L
+        const val ACTION_QUICKBOOT_POWEROFF = "android.intent.action.QUICKBOOT_POWEROFF"
     }
 }

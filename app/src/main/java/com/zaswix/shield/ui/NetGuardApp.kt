@@ -8,32 +8,39 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +49,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -172,184 +182,144 @@ fun NetGuardApp(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
 
+        val statusLabelRes = when {
+            uiState.isFirewallActive && uiState.effectiveBlockedPackages.isEmpty() ->
+                R.string.firewall_status_idle
+            uiState.isFirewallActive && uiState.isBlockingCurrentTransport ->
+                R.string.firewall_status_active
+            else -> R.string.firewall_status_standby
+        }
+        val isActivelyProtecting =
+            uiState.isFirewallActive && uiState.effectiveBlockedPackages.isNotEmpty() && uiState.isBlockingCurrentTransport
+
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = if (useNavigationRail) {
+                WindowInsets.safeDrawing
+            } else {
+                WindowInsets(0, 0, 0, 0)
+            },
             topBar = {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text(
-                            text = when (currentDestination) {
-                                NetGuardDestination.DASHBOARD -> stringResource(R.string.dashboard_title)
-                                NetGuardDestination.APPS_CONTROL -> stringResource(R.string.apps_screen_title)
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = { showPermissionsSheet = true },
-                            modifier = Modifier.testTag("top_bar_permissions_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = stringResource(R.string.cd_open_permissions),
-                                tint = if (uiState.missingRequiredPermission) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.refreshStats() },
-                            modifier = Modifier.testTag("top_bar_refresh_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = stringResource(R.string.cd_refresh_stats),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
+                PrototypeHeaderBar(
+                    statusBadgeText = stringResource(statusLabelRes),
+                    isFirewallActive = isActivelyProtecting,
+                    missingPermission = uiState.missingRequiredPermission,
+                    onOpenPermissions = { showPermissionsSheet = true },
+                    onRefreshStats = { viewModel.refreshStats() },
                 )
             },
-            bottomBar = {
-                if (!useNavigationRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        NavigationBarItem(
-                            selected = currentDestination == NetGuardDestination.DASHBOARD,
-                            onClick = { currentDestination = NetGuardDestination.DASHBOARD },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Dashboard,
-                                    contentDescription = stringResource(R.string.nav_dashboard),
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_dashboard)) },
-                            modifier = Modifier.testTag("nav_item_dashboard"),
-                        )
-                        NavigationBarItem(
-                            selected = currentDestination == NetGuardDestination.APPS_CONTROL,
-                            onClick = { currentDestination = NetGuardDestination.APPS_CONTROL },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Apps,
-                                    contentDescription = stringResource(R.string.nav_apps_control),
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_apps_control)) },
-                            modifier = Modifier.testTag("nav_item_apps"),
-                        )
-                    }
-                }
-            },
         ) { innerPadding ->
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (useNavigationRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        NavigationRailItem(
-                            selected = currentDestination == NetGuardDestination.DASHBOARD,
-                            onClick = { currentDestination = NetGuardDestination.DASHBOARD },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Dashboard,
-                                    contentDescription = stringResource(R.string.nav_dashboard),
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (useNavigationRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            NavigationRailItem(
+                                selected = currentDestination == NetGuardDestination.DASHBOARD,
+                                onClick = { currentDestination = NetGuardDestination.DASHBOARD },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Dashboard,
+                                        contentDescription = stringResource(R.string.nav_dashboard),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.nav_dashboard)) },
+                                modifier = Modifier.testTag("rail_item_dashboard"),
+                            )
+                            NavigationRailItem(
+                                selected = currentDestination == NetGuardDestination.APPS_CONTROL,
+                                onClick = { currentDestination = NetGuardDestination.APPS_CONTROL },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = stringResource(R.string.nav_apps_control),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.nav_apps_control)) },
+                                modifier = Modifier.testTag("rail_item_apps"),
+                            )
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        when (currentDestination) {
+                            NetGuardDestination.DASHBOARD -> {
+                                DashboardScreen(
+                                    uiState = uiState,
+                                    iconCache = viewModel.iconCache,
+                                    onToggleFirewall = { enable ->
+                                        val consentIntent = viewModel.requestFirewallToggle(enable)
+                                        if (consentIntent != null) {
+                                            pendingStartFirewallAfterConsent = true
+                                            vpnConsentLauncher.launch(consentIntent)
+                                        }
+                                    },
+                                    onSelectBlockNetworkMode = viewModel::setBlockNetworkMode,
+                                    onSelectInterval = viewModel::selectInterval,
+                                    onUpdateDailyQuotaMb = viewModel::setDailyQuotaMb,
+                                    onToggleAutoBlockOnBreach = viewModel::setAutoBlockOnQuotaBreach,
+                                    onToggleAppBlocked = viewModel::togglePackageBlocked,
+                                    onDismissVpnConflictNotice = viewModel::dismissVpnConflictNotice,
+                                    onDismissVpnError = viewModel::dismissVpnError,
+                                    onNavigateToApps = {
+                                        currentDestination = NetGuardDestination.APPS_CONTROL
+                                    },
+                                    onOpenPermissions = { showPermissionsSheet = true },
+                                    onRequestNetworkDetails = {
+                                        networkDetailPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                Manifest.permission.READ_PHONE_STATE,
+                                            ),
+                                        )
+                                    },
                                 )
-                            },
-                            label = { Text(stringResource(R.string.nav_dashboard)) },
-                            modifier = Modifier.testTag("rail_item_dashboard"),
-                        )
-                        NavigationRailItem(
-                            selected = currentDestination == NetGuardDestination.APPS_CONTROL,
-                            onClick = { currentDestination = NetGuardDestination.APPS_CONTROL },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Apps,
-                                    contentDescription = stringResource(R.string.nav_apps_control),
+                            }
+
+                            NetGuardDestination.APPS_CONTROL -> {
+                                AppsControlScreen(
+                                    uiState = uiState,
+                                    iconCache = viewModel.iconCache,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onSelectFilterMode = viewModel::setAppFilterMode,
+                                    onToggleShowSystemApps = viewModel::toggleShowSystemApps,
+                                    onToggleSortByUsage = viewModel::toggleSortByUsage,
+                                    onToggleAppBlocked = viewModel::togglePackageBlocked,
+                                    onToggleAppQuotaBlocked = viewModel::toggleQuotaBlockPackage,
+                                    onClearAllBlocked = viewModel::clearAllBlockedPackages,
+                                    onNavigateBack = {
+                                        currentDestination = NetGuardDestination.DASHBOARD
+                                    },
                                 )
-                            },
-                            label = { Text(stringResource(R.string.nav_apps_control)) },
-                            modifier = Modifier.testTag("rail_item_apps"),
-                        )
+                            }
+                        }
+
+                        if (uiState.isLoading) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter),
+                            )
+                        }
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (currentDestination) {
-                        NetGuardDestination.DASHBOARD -> {
-                            DashboardScreen(
-                                uiState = uiState,
-                                iconCache = viewModel.iconCache,
-                                onToggleFirewall = { enable ->
-                                    val consentIntent = viewModel.requestFirewallToggle(enable)
-                                    if (consentIntent != null) {
-                                        pendingStartFirewallAfterConsent = true
-                                        vpnConsentLauncher.launch(consentIntent)
-                                    }
-                                },
-                                onSelectBlockNetworkMode = viewModel::setBlockNetworkMode,
-                                onSelectInterval = viewModel::selectInterval,
-                                onUpdateDailyQuotaMb = viewModel::setDailyQuotaMb,
-                                onToggleAutoBlockOnBreach = viewModel::setAutoBlockOnQuotaBreach,
-                                onToggleAppBlocked = viewModel::togglePackageBlocked,
-                                onDismissVpnConflictNotice = viewModel::dismissVpnConflictNotice,
-                                onDismissVpnError = viewModel::dismissVpnError,
-                                onNavigateToApps = {
-                                    currentDestination = NetGuardDestination.APPS_CONTROL
-                                },
-                                onOpenPermissions = { showPermissionsSheet = true },
-                                onRequestNetworkDetails = {
-                                    networkDetailPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                            Manifest.permission.READ_PHONE_STATE,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
-
-                        NetGuardDestination.APPS_CONTROL -> {
-                            AppsControlScreen(
-                                uiState = uiState,
-                                iconCache = viewModel.iconCache,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onToggleShowSystemApps = viewModel::toggleShowSystemApps,
-                                onToggleShowBlockedOnly = viewModel::toggleShowBlockedOnly,
-                                onToggleSortByUsage = viewModel::toggleSortByUsage,
-                                onToggleAppBlocked = viewModel::togglePackageBlocked,
-                                onToggleAppQuotaBlocked = viewModel::toggleQuotaBlockPackage,
-                                onClearAllBlocked = viewModel::clearAllBlockedPackages,
-                                onNavigateBack = {
-                                    currentDestination = NetGuardDestination.DASHBOARD
-                                },
-                            )
-                        }
-                    }
-
-                    if (uiState.isLoading) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopCenter),
-                        )
-                    }
+                if (!useNavigationRail) {
+                    FloatingPillDock(
+                        currentDestination = currentDestination,
+                        onSelectDestination = { currentDestination = it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 14.dp),
+                    )
                 }
             }
         }
@@ -365,5 +335,201 @@ fun NetGuardApp(
             onRequestNotifications = ::launchNotificationRequest,
             onDismiss = { showPermissionsSheet = false },
         )
+    }
+}
+
+@Composable
+private fun PrototypeHeaderBar(
+    statusBadgeText: String,
+    isFirewallActive: Boolean,
+    missingPermission: Boolean,
+    onOpenPermissions: () -> Unit,
+    onRefreshStats: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Surface(
+                onClick = onOpenPermissions,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                ),
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("top_bar_permissions_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = stringResource(R.string.cd_open_permissions),
+                        tint = if (missingPermission) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dashboard_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isFirewallActive) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Text(
+                        text = statusBadgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFirewallActive) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onRefreshStats,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                ),
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("top_bar_refresh_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.cd_refresh_stats),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillDock(
+    currentDestination: NetGuardDestination,
+    onSelectDestination: (NetGuardDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            DockPillButton(
+                selected = currentDestination == NetGuardDestination.DASHBOARD,
+                label = stringResource(R.string.nav_dashboard),
+                icon = Icons.Rounded.Dashboard,
+                onClick = { onSelectDestination(NetGuardDestination.DASHBOARD) },
+                modifier = Modifier.testTag("nav_item_dashboard"),
+            )
+            DockPillButton(
+                selected = currentDestination == NetGuardDestination.APPS_CONTROL,
+                label = stringResource(R.string.nav_apps_control),
+                icon = Icons.Rounded.Apps,
+                onClick = { onSelectDestination(NetGuardDestination.APPS_CONTROL) },
+                modifier = Modifier.testTag("nav_item_apps"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockPillButton(
+    selected: Boolean,
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0f)
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(26.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(26.dp),
+        color = containerColor,
+        border = if (selected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+        } else {
+            null
+        },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onSurface else contentColor,
+            )
+        }
     }
 }

@@ -16,8 +16,17 @@ class NetworkSessionStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** The session that is still running (no end time yet). */
-    data class OpenSession(val startMs: Long, val kind: NetKind, val name: String)
+    /** The session that is still running (no end time yet), with TrafficStats delta checkpoints. */
+    data class OpenSession(
+        val startMs: Long,
+        val kind: NetKind,
+        val name: String,
+        val baseRx: Long = -1L,
+        val baseTx: Long = -1L,
+        val accRx: Long = 0L,
+        val accTx: Long = 0L,
+        val usesTrafficStats: Boolean = false,
+    )
 
     fun readSessions(): List<NetSession> {
         val raw = prefs.getString(KEY_SESSIONS, null) ?: return emptyList()
@@ -63,17 +72,38 @@ class NetworkSessionStore(context: Context) {
         val kind = runCatching { NetKind.valueOf(prefs.getString(KEY_OPEN_KIND, "") ?: "") }
             .getOrNull() ?: return null
         val name = prefs.getString(KEY_OPEN_NAME, null) ?: return null
-        return OpenSession(start, kind, name)
+        return OpenSession(
+            startMs = start,
+            kind = kind,
+            name = name,
+            baseRx = prefs.getLong(KEY_OPEN_BASE_RX, -1L),
+            baseTx = prefs.getLong(KEY_OPEN_BASE_TX, -1L),
+            accRx = prefs.getLong(KEY_OPEN_ACC_RX, 0L).coerceAtLeast(0L),
+            accTx = prefs.getLong(KEY_OPEN_ACC_TX, 0L).coerceAtLeast(0L),
+            usesTrafficStats = prefs.getBoolean(KEY_OPEN_USES_TS, false),
+        )
     }
 
     fun writeOpen(open: OpenSession?) {
         val editor = prefs.edit()
         if (open == null) {
-            editor.remove(KEY_OPEN_START).remove(KEY_OPEN_KIND).remove(KEY_OPEN_NAME)
+            editor.remove(KEY_OPEN_START)
+                .remove(KEY_OPEN_KIND)
+                .remove(KEY_OPEN_NAME)
+                .remove(KEY_OPEN_BASE_RX)
+                .remove(KEY_OPEN_BASE_TX)
+                .remove(KEY_OPEN_ACC_RX)
+                .remove(KEY_OPEN_ACC_TX)
+                .remove(KEY_OPEN_USES_TS)
         } else {
             editor.putLong(KEY_OPEN_START, open.startMs)
                 .putString(KEY_OPEN_KIND, open.kind.name)
                 .putString(KEY_OPEN_NAME, open.name)
+                .putLong(KEY_OPEN_BASE_RX, open.baseRx)
+                .putLong(KEY_OPEN_BASE_TX, open.baseTx)
+                .putLong(KEY_OPEN_ACC_RX, open.accRx)
+                .putLong(KEY_OPEN_ACC_TX, open.accTx)
+                .putBoolean(KEY_OPEN_USES_TS, open.usesTrafficStats)
         }
         editor.commit()
     }
@@ -84,5 +114,10 @@ class NetworkSessionStore(context: Context) {
         const val KEY_OPEN_START = "open_start"
         const val KEY_OPEN_KIND = "open_kind"
         const val KEY_OPEN_NAME = "open_name"
+        const val KEY_OPEN_BASE_RX = "open_base_rx"
+        const val KEY_OPEN_BASE_TX = "open_base_tx"
+        const val KEY_OPEN_ACC_RX = "open_acc_rx"
+        const val KEY_OPEN_ACC_TX = "open_acc_tx"
+        const val KEY_OPEN_USES_TS = "open_uses_ts"
     }
 }

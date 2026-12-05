@@ -21,6 +21,7 @@ import com.zaswix.shield.data.firewall.FirewallPreferences
 import com.zaswix.shield.data.firewall.FirewallStateStore
 import com.zaswix.shield.data.firewall.currentLocalDayKey
 import com.zaswix.shield.data.firewall.millisUntilNextLocalMidnight
+import com.zaswix.shield.data.network.NetworkUsageTracker
 import com.zaswix.shield.data.stats.ByteFormatters
 import com.zaswix.shield.data.stats.NetworkStatsRepository
 import java.io.FileInputStream
@@ -173,6 +174,7 @@ class LocalFirewallVpnService : VpnService() {
                     if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
                         physicalNetworks[network] = caps
                         _activeTransport.value = resolveActiveTransport()
+                        serviceScope.launch { runCatching { NetworkUsageTracker.checkpoint(applicationContext) } }
                     }
                 }
             }
@@ -184,17 +186,20 @@ class LocalFirewallVpnService : VpnService() {
                 if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
                     physicalNetworks[network] = networkCapabilities
                     _activeTransport.value = resolveActiveTransport()
+                    serviceScope.launch { runCatching { NetworkUsageTracker.checkpoint(applicationContext) } }
                 }
             }
 
             override fun onLost(network: Network) {
                 physicalNetworks.remove(network)
                 _activeTransport.value = resolveActiveTransport()
+                serviceScope.launch { runCatching { NetworkUsageTracker.checkpoint(applicationContext) } }
             }
 
             override fun onUnavailable() {
                 physicalNetworks.clear()
                 _activeTransport.value = ActiveTransport.NONE
+                serviceScope.launch { runCatching { NetworkUsageTracker.checkpoint(applicationContext) } }
             }
         }
 
@@ -341,6 +346,7 @@ class LocalFirewallVpnService : VpnService() {
             while (isActive) {
                 var nextDelayMs = QUOTA_WATCH_FAR_MS
                 try {
+                    runCatching { NetworkUsageTracker.checkpoint(applicationContext) }
                     if (repo.hasUsageStatsPermission()) {
                         val prefs = stateStore.state.first()
                         val quotaBytes = prefs.dailyQuotaBytes

@@ -1,5 +1,7 @@
 package com.zaswix.shield.data.stats
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
@@ -11,6 +13,8 @@ import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Process
 import android.os.RemoteException
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -178,9 +182,10 @@ class NetworkStatsRepository(private val context: Context) {
         endMillis: Long,
     ): TrafficBreakdown? {
         val manager = networkStatsManager ?: return null
+        val subId = resolveSubscriberIdIfNeeded(networkType)
         return try {
             @Suppress("DEPRECATION")
-            val bucket = manager.querySummaryForDevice(networkType, null, startMillis, endMillis)
+            val bucket = manager.querySummaryForDevice(networkType, subId, startMillis, endMillis)
             if (bucket != null) {
                 TrafficBreakdown(rxBytes = bucket.rxBytes, txBytes = bucket.txBytes)
             } else {
@@ -201,9 +206,10 @@ class NetworkStatsRepository(private val context: Context) {
         val manager = networkStatsManager ?: return emptyMap()
         val totals = HashMap<Int, TrafficBreakdown>(64)
         val bucket = NetworkStats.Bucket()
+        val subId = resolveSubscriberIdIfNeeded(networkType)
         try {
             @Suppress("DEPRECATION")
-            val stats = manager.querySummary(networkType, null, startMillis, endMillis)
+            val stats = manager.querySummary(networkType, subId, startMillis, endMillis)
             stats.use { cursor ->
                 while (cursor.hasNextBucket()) {
                     cursor.getNextBucket(bucket)
@@ -225,6 +231,20 @@ class NetworkStatsRepository(private val context: Context) {
             return emptyMap()
         }
         return totals
+    }
+
+    @SuppressLint("MissingPermission", "HardwareIds")
+    @Suppress("DEPRECATION")
+    private fun resolveSubscriberIdIfNeeded(networkType: Int): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return null
+        if (networkType != ConnectivityManager.TYPE_MOBILE) return null
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        return runCatching { telephony?.subscriberId }.getOrNull()
     }
 
     /**

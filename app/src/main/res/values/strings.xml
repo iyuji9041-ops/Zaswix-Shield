@@ -27,7 +27,7 @@
     <string name="firewall_status_idle_no_apps">Idle - no apps selected</string>
     <string name="firewall_status_waiting_network">Rule armed (%1$s) for %2$d app(s). Traffic allowed on current network.</string>
     <string name="firewall_status_inactive_detail">Zero-overhead standby. Enable to silently drop packets for blocked apps.</string>
-    <string name="firewall_dropped_packets_label">Dropped packets</string>
+    <string name="firewall_dropped_packets_label">Dropped pkts</string>
     <string name="firewall_blocked_apps_label">Blocked apps</string>
     <string name="firewall_block_network_label">Block on</string>
     <string name="network_mode_mobile">Mobile only</string>
@@ -74,7 +74,11 @@
 
     <!-- Apps Control Screen -->
     <string name="apps_screen_title">App Network Control</string>
-    <string name="apps_search_placeholder">Search apps or package name</string>
+    <string name="apps_search_placeholder">Search installed apps...</string>
+    <string name="filter_all_count">All (%1$d)</string>
+    <string name="filter_allowed">Allowed</string>
+    <string name="filter_blocked">Blocked</string>
+    <string name="apps_blocked_count_badge">%1$d Blocked</string>
     <string name="filter_system_apps">System apps</string>
     <string name="filter_blocked_only">Blocked only</string>
     <string name="filter_sort_usage">Sort: Usage</string>
@@ -85,6 +89,7 @@
     <string name="app_status_blocked">Blocked</string>
     <string name="app_status_allowed">Allowed</string>
     <string name="app_badge_system">System</string>
+    <string name="app_badge_quota_armed">Quota rule</string>
     <string name="app_quota_block_toggle">Block when quota is breached</string>
     <string name="apps_block_all_clear">Clear All</string>
 
@@ -127,5 +132,5 @@
     <string name="net_breakdown_empty">No network history yet. From now on, usage is recorded per network (Wi-Fi name, 4G, 5G) while this app is installed.</string>
     <string name="net_breakdown_permission_hint">Allow location (to read the Wi-Fi name) and phone state (to tell 4G from 5G) for detailed names.</string>
     <string name="net_breakdown_permission_button">Allow</string>
-    <string name="net_breakdown_note">Approximate: Android stores traffic in hourly buckets. Needs Usage Access.</string>
+    <string name="net_breakdown_note">Live byte-exact 4G / 5G / Wi-Fi session tracking via TrafficStats from when Zaswix Shield starts monitoring.</string>
 </resources>
