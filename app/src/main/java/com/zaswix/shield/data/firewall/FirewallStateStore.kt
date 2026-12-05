@@ -76,6 +76,7 @@ data class FirewallPreferences(
     val blockNetworkMode: BlockNetworkMode = BlockNetworkMode.BOTH,
     val vpnConflictNoticeDismissed: Boolean = false,
     val vpnConflictNotifShown: Boolean = false,
+    val lastUsageWarnDayKey: String = "",
 ) {
     val dailyQuotaBytes: Long
         get() = dailyQuotaMb.coerceAtLeast(1L) * BYTES_PER_MEGABYTE
@@ -109,7 +110,7 @@ data class FirewallPreferences(
     }
 
     companion object {
-        const val DEFAULT_DAILY_QUOTA_MB = 1024L
+        const val DEFAULT_DAILY_QUOTA_MB = 2048L
         const val BYTES_PER_MEGABYTE = 1024L * 1024L
     }
 }
@@ -144,6 +145,7 @@ class FirewallStateStore(context: Context) {
                 blockNetworkMode = BlockNetworkMode.fromStored(prefs[KEY_BLOCK_NETWORK_MODE]),
                 vpnConflictNoticeDismissed = prefs[KEY_VPN_NOTICE_DISMISSED] ?: false,
                 vpnConflictNotifShown = prefs[KEY_VPN_NOTIF_SHOWN] ?: false,
+                lastUsageWarnDayKey = prefs[KEY_LAST_USAGE_WARN_DAY] ?: "",
             )
         }
 
@@ -247,6 +249,12 @@ class FirewallStateStore(context: Context) {
         }
     }
 
+    suspend fun markUsageAccessWarned(dayKey: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_LAST_USAGE_WARN_DAY] = dayKey
+        }
+    }
+
     suspend fun markVpnConflictNotifShown() {
         dataStore.edit { prefs ->
             prefs[KEY_VPN_NOTIF_SHOWN] = true
@@ -265,5 +273,6 @@ class FirewallStateStore(context: Context) {
         val KEY_BLOCK_NETWORK_MODE = stringPreferencesKey("block_network_mode")
         val KEY_VPN_NOTICE_DISMISSED = booleanPreferencesKey("vpn_single_slot_notice_dismissed")
         val KEY_VPN_NOTIF_SHOWN = booleanPreferencesKey("vpn_single_slot_notif_shown")
+        val KEY_LAST_USAGE_WARN_DAY = stringPreferencesKey("last_usage_access_warn_day_key")
     }
 }

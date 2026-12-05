@@ -36,11 +36,16 @@ class BootCompletedReceiver : BroadcastReceiver() {
         // without blocking the main BroadcastReceiver thread or hitting ANR timeouts.
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            // Tracks whether the user had the firewall on and whether we reached a decision, so a
+            // failure after that point is reported instead of silently leaving a stale "enabled" flag.
+            var wasEnabled = false
+            var handled = false
             try {
                 withTimeout(DATASTORE_READ_TIMEOUT_MS) {
                     val stateStore = FirewallStateStore(appContext)
                     val prefs = stateStore.state.first()
                     if (!prefs.firewallEnabled) return@withTimeout
+                    wasEnabled = true
 
                     val consentIntent = runCatching { VpnService.prepare(appContext) }.getOrNull()
                     if (consentIntent == null) {
@@ -54,9 +59,17 @@ class BootCompletedReceiver : BroadcastReceiver() {
                         stateStore.setFirewallEnabled(false)
                         FirewallNotificationHelper.showRebootOffNotification(appContext)
                     }
+                    handled = true
                 }
             } catch (_: Exception) {
-                // Guard against DataStore/timeout errors during early boot.
+                // Guard against DataStore/timeout errors during early boot. If the firewall WAS on
+                // and we never reached a decision, tell the user instead of failing silently.
+                if (wasEnabled && !handled) {
+                    runCatching {
+                        FirewallStateStore(appContext).setFirewallEnabled(false)
+                        FirewallNotificationHelper.showRebootOffNotification(appContext)
+                    }
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -64,6 +77,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
     }
 
     private companion object {
-        const val DATASTORE_READ_TIMEOUT_MS = 2_000L
+        // Early-boot DataStore reads can be slow; goAsync() allows far more than the old 2 s.
+        const val DATASTORE_READ_TIMEOUT_MS = 8_000L
     }
 }

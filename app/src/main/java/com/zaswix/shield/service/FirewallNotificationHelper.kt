@@ -34,6 +34,7 @@ object FirewallNotificationHelper {
     const val NOTIFICATION_ID_FIREWALL = 1001
     const val NOTIFICATION_ID_QUOTA = 1002
     const val NOTIFICATION_ID_REBOOT = 1003
+    const val NOTIFICATION_ID_USAGE_MISSING = 1004
 
     const val EXTRA_START_FIREWALL = "com.zaswix.shield.extra.START_FIREWALL"
     const val EXTRA_OPEN_APPS_TAB = "com.zaswix.shield.extra.OPEN_APPS_TAB"
@@ -244,6 +245,39 @@ object FirewallNotificationHelper {
 
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_QUOTA, builder.build())
+        }
+    }
+
+    /** Warns (at most once a day, throttled by the caller) that quota checks cannot run. */
+    fun showUsageAccessMissingNotification(context: Context) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            context,
+            6,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val body = context.getString(R.string.notif_usage_missing_body)
+        val notification = NotificationCompat.Builder(context, CHANNEL_QUOTA)
+            .setSmallIcon(R.drawable.ic_stat_netguard)
+            .setContentTitle(context.getString(R.string.notif_usage_missing_title))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openPendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_USAGE_MISSING, notification)
         }
     }
 

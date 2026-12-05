@@ -56,6 +56,16 @@ class QuotaCheckWorker(
         stateStore.clearStaleQuotaBreach(todayKey)
 
         if (!statsRepository.hasUsageStatsPermission()) {
+            // Quota enforcement is impossible without Usage Access. Tell the user once a day
+            // instead of failing silently (only when they actually armed quota auto-block).
+            val early = stateStore.state.first()
+            if (early.autoBlockOnQuotaBreach &&
+                early.quotaBlockPackages.isNotEmpty() &&
+                early.lastUsageWarnDayKey != todayKey
+            ) {
+                FirewallNotificationHelper.showUsageAccessMissingNotification(applicationContext)
+                stateStore.markUsageAccessWarned(todayKey)
+            }
             return Result.success()
         }
 

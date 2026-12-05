@@ -24,6 +24,8 @@ object NetworkTrackerRegistrar {
     private const val REQUEST_CODE = 4107
 
     fun register(context: Context) {
+        // Real-time 4G/5G switch detection (no-op without READ_PHONE_STATE / below Android 12).
+        CellularGenerationMonitor.ensureRegistered(context)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val app = context.applicationContext
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

@@ -9,6 +9,7 @@ import com.zaswix.shield.data.firewall.BlockNetworkMode
 import com.zaswix.shield.data.firewall.FirewallPreferences
 import com.zaswix.shield.data.firewall.FirewallStateStore
 import com.zaswix.shield.data.firewall.currentLocalDayKey
+import com.zaswix.shield.data.network.CellularGenerationMonitor
 import com.zaswix.shield.data.network.NetUsageRow
 import com.zaswix.shield.data.network.NetworkLabelResolver
 import com.zaswix.shield.data.network.NetworkUsageTracker
@@ -250,6 +251,8 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshPermissions() {
+        // The user may have just granted READ_PHONE_STATE: start 4G/5G listening right away.
+        CellularGenerationMonitor.ensureRegistered(appContext)
         val usageGranted = statsRepository.hasUsageStatsPermission()
         val vpnConsented = runCatching { VpnService.prepare(appContext) == null }.getOrDefault(false)
         val notifGranted = FirewallNotificationHelper.canPostNotifications(appContext)

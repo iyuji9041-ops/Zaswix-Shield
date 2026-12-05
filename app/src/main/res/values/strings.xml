@@ -112,6 +112,8 @@
     <string name="notif_firewall_armed_title">Zaswix Shield Quota Guard Armed</string>
     <string name="notif_firewall_armed_body">Watching your daily limit. %1$d app(s) will be blocked automatically when it is reached.</string>
     <string name="notif_firewall_action_stop">Stop Firewall</string>
+    <string name="notif_usage_missing_title">Quota guard cannot read your data usage</string>
+    <string name="notif_usage_missing_body">Usage Access is off, so your daily limit cannot be checked and auto-block will not trigger. Tap to fix it.</string>
     <string name="notif_quota_breached_title">Daily Mobile Data Cap Reached</string>
     <string name="notif_quota_breached_body">Used %1$s of %2$s daily mobile limit. %3$s</string>
     <string name="notif_quota_auto_enabled">Quota auto-block rules are now active.</string>

@@ -78,7 +78,19 @@ object NetworkLabelResolver {
         } catch (_: SecurityException) {
             return "Mobile"
         }
+        // 5G NSA reports LTE as the data type; the display-info override tells the real story
+        // (3 = NR_NSA, 4 = NR_NSA_MMWAVE, 5 = NR_ADVANCED). Only meaningful on top of LTE.
+        val override = CellularGenerationMonitor.overrideNetworkType
+        val isNsa5g = (type == 13 || type == 19) && override in 3..5
+
         // Raw TelephonyManager.NETWORK_TYPE_* values are used so this compiles on every API level.
+        return when {
+            isNsa5g -> "5G"
+            else -> labelForType(type)
+        }
+    }
+
+    private fun labelForType(type: Int): String {
         return when (type) {
             20 -> "5G" // NR
             13, 19 -> "4G" // LTE, LTE_CA
