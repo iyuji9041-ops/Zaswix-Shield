@@ -65,6 +65,27 @@ jobs:
       - name: Build Debug and Release APKs
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
 
+      - name: Verify R8 keeps WorkDatabase_Impl and Worker constructors
+        run: |
+          DEXDUMP="$(find "${ANDROID_HOME}/build-tools" -name dexdump | sort -V | tail -n 1)"
+          unzip -j -o app/build/outputs/apk/release/app-release.apk 'classes*.dex' -d /tmp/verify-dex
+          "$DEXDUMP" /tmp/verify-dex/*.dex > /tmp/verify-dex/dump.txt
+          python3 - <<'PY'
+          import re
+          text = open("/tmp/verify-dex/dump.txt", encoding="utf-8", errors="replace").read()
+          for desc, sig in [
+              ("Landroidx/work/impl/WorkDatabase_Impl;", "()V"),
+              ("Lcom/zaswix/shield/worker/QuotaCheckWorker;", "(Landroid/content/Context;Landroidx/work/WorkerParameters;)V"),
+              ("Lcom/zaswix/shield/ui/NetGuardViewModel;", "(Landroid/app/Application;)V"),
+          ]:
+              m = re.search(rf"Class descriptor\s*:\s*'{re.escape(desc)}'.*?(?=Class descriptor|\Z)", text, re.S)
+              assert m, f"Missing class in release DEX: {desc}"
+              block = m.group(0)
+              assert "'<init>'" in block and sig in block, f"Missing constructor {sig} in {desc}"
+              print(f"Verified {desc}.<init>{sig}")
+          PY
+          rm -rf /tmp/verify-dex
+
       - name: Clean temporary keystores
         if: always()
         run: rm -f debug.keystore my-upload-key.jks
