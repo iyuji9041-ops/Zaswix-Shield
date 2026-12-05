@@ -69,6 +69,7 @@ object FirewallNotificationHelper {
         blockedAppsCount: Int,
         droppedPackets: Long,
         showVpnConflictNotice: Boolean = false,
+        armedAppsCount: Int = 0,
     ): Notification {
         ensureChannels(context)
 
@@ -93,19 +94,24 @@ object FirewallNotificationHelper {
         )
 
         // Never claim "Firewall Active" when zero effective apps are selected.
-        val title = if (blockedAppsCount > 0) {
-            context.getString(R.string.notif_firewall_title)
-        } else {
-            context.getString(R.string.notif_firewall_idle_title)
+        // Three honest states: actively blocking, armed (quota apps waiting for the daily limit),
+        // or truly idle. "Armed" must never read as "no apps selected".
+        val title = when {
+            blockedAppsCount > 0 -> context.getString(R.string.notif_firewall_title)
+            armedAppsCount > 0 -> context.getString(R.string.notif_firewall_armed_title)
+            else -> context.getString(R.string.notif_firewall_idle_title)
         }
-        val body = if (blockedAppsCount > 0) {
-            context.getString(
+        val body = when {
+            blockedAppsCount > 0 -> context.getString(
                 R.string.notif_firewall_body,
                 blockedAppsCount,
                 droppedPackets,
             )
-        } else {
-            context.getString(R.string.firewall_status_idle_no_apps)
+            armedAppsCount > 0 -> context.getString(
+                R.string.notif_firewall_armed_body,
+                armedAppsCount,
+            )
+            else -> context.getString(R.string.firewall_status_idle_no_apps)
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_FIREWALL)

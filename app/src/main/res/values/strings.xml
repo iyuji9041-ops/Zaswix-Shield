@@ -109,6 +109,8 @@
     <string name="notif_firewall_title">Zaswix Shield Firewall Active</string>
     <string name="notif_firewall_idle_title">Zaswix Shield Firewall Idle</string>
     <string name="notif_firewall_body">Blocking internet for %1$d app(s). %2$d packets dropped.</string>
+    <string name="notif_firewall_armed_title">Zaswix Shield Quota Guard Armed</string>
+    <string name="notif_firewall_armed_body">Watching your daily limit. %1$d app(s) will be blocked automatically when it is reached.</string>
     <string name="notif_firewall_action_stop">Stop Firewall</string>
     <string name="notif_quota_breached_title">Daily Mobile Data Cap Reached</string>
     <string name="notif_quota_breached_body">Used %1$s of %2$s daily mobile limit. %3$s</string>

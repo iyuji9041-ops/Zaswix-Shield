@@ -21,10 +21,13 @@ import com.zaswix.shield.data.firewall.FirewallPreferences
 import com.zaswix.shield.data.firewall.FirewallStateStore
 import com.zaswix.shield.data.firewall.currentLocalDayKey
 import com.zaswix.shield.data.firewall.millisUntilNextLocalMidnight
+import com.zaswix.shield.data.stats.ByteFormatters
+import com.zaswix.shield.data.stats.NetworkStatsRepository
 import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,11 +75,17 @@ class LocalFirewallVpnService : VpnService() {
     private var sinkholeJob: Job? = null
     private var ruleObserverJob: Job? = null
     private var midnightResetJob: Job? = null
+    private var quotaWatchJob: Job? = null
 
     @Volatile
     private var isStopping = false
     private var lastRoutedPackages: Set<String>? = null
     private var lastEffectiveCount: Int = -1
+
+    // Number of quota-block apps waiting for the daily limit (VPN idle but "armed").
+    // Used only for honest notification text; 0 whenever real blocking is active.
+    private var armedAppCount: Int = 0
+    private var lastArmedCount: Int = -1
     private var showConflictNoticeInNotif = false
 
     override fun onCreate() {
@@ -205,7 +214,14 @@ class LocalFirewallVpnService : VpnService() {
     }
 
     private fun resolveActiveTransport(): ActiveTransport {
-        val capsList = physicalNetworks.values
+        // Prefer networks Android has VALIDATED as having real internet (same rule as
+        // NetworkLabelResolver). A Wi-Fi that is connected but has no internet must not hide
+        // the mobile data that is actually carrying traffic, otherwise Mobile-only blocking
+        // would wrongly stay paused.
+        val all = physicalNetworks.values
+        val capsList = all
+            .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+            .ifEmpty { all.toList() }
         return when {
             capsList.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } -> ActiveTransport.WIFI
             capsList.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } -> ActiveTransport.MOBILE
@@ -240,6 +256,19 @@ class LocalFirewallVpnService : VpnService() {
                     // Nothing to block and no quota auto-block armed: an idle VPN would only hog
                     // Android's single VPN slot and leave a pointless notification. Shut down fully.
                     val quotaArmed = prefs.autoBlockOnQuotaBreach && prefs.quotaBlockPackages.isNotEmpty()
+
+                    // Armed = waiting for the daily limit; keep notification text truthful.
+                    armedAppCount = if (effectiveBlocked.isEmpty() && quotaArmed) {
+                        prefs.quotaBlockPackages.size
+                    } else {
+                        0
+                    }
+                    // In-service quota watcher: fast, adaptive polling while the (foreground)
+                    // service is alive, instead of waiting for the 15-minute WorkManager tick.
+                    syncQuotaWatcher(
+                        shouldWatch = quotaArmed && !prefs.isQuotaBreachCurrentlyActive(todayKey),
+                    )
+
                     if (effectiveBlocked.isEmpty() && !quotaArmed) {
                         _vpnError.value = "Firewall turned off: no apps are selected to block."
                         stopFirewall(updateStore = true)
@@ -258,7 +287,8 @@ class LocalFirewallVpnService : VpnService() {
                     if (
                         tunInterface != null &&
                         lastRoutedPackages == routedPackages &&
-                        lastEffectiveCount == effectiveBlocked.size
+                        lastEffectiveCount == effectiveBlocked.size &&
+                        lastArmedCount == armedAppCount
                     ) {
                         return@collect
                     }
@@ -289,6 +319,64 @@ class LocalFirewallVpnService : VpnService() {
         midnightResetJob = serviceScope.launch {
             delay(millisUntilNextLocalMidnight())
             stateStore.clearStaleQuotaBreach(currentLocalDayKey())
+        }
+    }
+
+    /**
+     * Polls today's mobile usage while quota auto-block is armed and no breach is active yet.
+     * Poll rate adapts to how close the user is to the limit (cheap when far, tight when near),
+     * so the overshoot is seconds instead of up to 15 minutes. On breach it flips
+     * quotaBreachActive; [ensureRuleObserverStarted] then rebuilds the TUN with the quota apps.
+     */
+    private fun syncQuotaWatcher(shouldWatch: Boolean) {
+        if (!shouldWatch) {
+            quotaWatchJob?.cancel()
+            quotaWatchJob = null
+            return
+        }
+        if (quotaWatchJob?.isActive == true) return
+
+        quotaWatchJob = serviceScope.launch {
+            val repo = NetworkStatsRepository(applicationContext)
+            while (isActive) {
+                var nextDelayMs = QUOTA_WATCH_FAR_MS
+                try {
+                    if (repo.hasUsageStatsPermission()) {
+                        val prefs = stateStore.state.first()
+                        val quotaBytes = prefs.dailyQuotaBytes
+                        val usedBytes = repo.queryTodayMobileBytes()
+
+                        if (usedBytes >= quotaBytes) {
+                            val today = currentLocalDayKey()
+                            if (!prefs.isQuotaBreachCurrentlyActive(today)) {
+                                stateStore.setQuotaBreachActive(active = true, dayKey = today)
+                            }
+                            if (prefs.lastQuotaAlertDayKey != today) {
+                                FirewallNotificationHelper.showQuotaBreachedNotification(
+                                    context = applicationContext,
+                                    usedFormatted = ByteFormatters.formatBytes(usedBytes),
+                                    limitFormatted = ByteFormatters.formatMb(prefs.dailyQuotaMb),
+                                    mode = QuotaAlertMode.AUTO_ACTIVE,
+                                )
+                                stateStore.markQuotaAlertSent(today)
+                            }
+                            return@launch // Observer now enforces the block; no more polling needed.
+                        }
+
+                        val ratio = usedBytes.toDouble() / quotaBytes.toDouble()
+                        nextDelayMs = when {
+                            ratio >= 0.90 -> QUOTA_WATCH_NEAR_MS
+                            ratio >= 0.70 -> QUOTA_WATCH_MID_MS
+                            else -> QUOTA_WATCH_FAR_MS
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Never let a stats hiccup kill the service scope; retry on the next tick.
+                }
+                delay(nextDelayMs)
+            }
         }
     }
 
@@ -376,6 +464,7 @@ class LocalFirewallVpnService : VpnService() {
         tunInterface = newTun
         lastRoutedPackages = routedPackages
         lastEffectiveCount = effectiveBlockedCount
+        lastArmedCount = armedAppCount
         _vpnError.value = null
         _isRunning.value = true
         _activeBlockedCount.value = effectiveBlockedCount
@@ -463,6 +552,7 @@ class LocalFirewallVpnService : VpnService() {
             blockedAppsCount = blockedCount,
             droppedPackets = droppedPackets,
             showVpnConflictNotice = showConflictNotice,
+            armedAppsCount = armedAppCount,
         )
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -491,6 +581,7 @@ class LocalFirewallVpnService : VpnService() {
             blockedAppsCount = blockedCount,
             droppedPackets = droppedPackets,
             showVpnConflictNotice = showConflictNotice,
+            armedAppsCount = armedAppCount,
         )
         runCatching {
             NotificationManagerCompat.from(this).notify(
@@ -515,6 +606,8 @@ class LocalFirewallVpnService : VpnService() {
         isStopping = true
         midnightResetJob?.cancel()
         midnightResetJob = null
+        quotaWatchJob?.cancel()
+        quotaWatchJob = null
         ruleObserverJob?.cancel()
         ruleObserverJob = null
         sinkholeJob?.cancel()
@@ -523,6 +616,8 @@ class LocalFirewallVpnService : VpnService() {
         closeTunQuietly()
         lastRoutedPackages = null
         lastEffectiveCount = -1
+        lastArmedCount = -1
+        armedAppCount = 0
 
         _isRunning.value = false
         _activeBlockedCount.value = 0
@@ -560,6 +655,11 @@ class LocalFirewallVpnService : VpnService() {
         private const val TUN_MTU = 1500
         private const val PACKET_BUFFER_SIZE = 32_768
         private const val NOTIFICATION_THROTTLE_MS = 2_000L
+
+        // Adaptive quota polling: far (<70% used), mid (70-90%), near (>=90%).
+        private const val QUOTA_WATCH_FAR_MS = 5L * 60_000L
+        private const val QUOTA_WATCH_MID_MS = 60_000L
+        private const val QUOTA_WATCH_NEAR_MS = 20_000L
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
