@@ -73,10 +73,20 @@ jobs:
           python3 - <<'PY'
           import re
           text = open("/tmp/verify-dex/dump.txt", encoding="utf-8", errors="replace").read()
+          mapping = open("app/build/outputs/mapping/release/mapping.txt", encoding="utf-8", errors="replace").read()
+
+          def dex_desc(fqcn: str) -> str:
+              return "L" + fqcn.replace(".", "/") + ";"
+
+          # Resolve obfuscated name if R8 renamed a class while keeping its members.
+          vm_match = re.search(r"^com\.zaswix\.shield\.ui\.NetGuardViewModel\s*->\s*([^\s:]+):", mapping, re.M)
+          vm_dex = dex_desc(vm_match.group(1) if vm_match else "com.zaswix.shield.ui.NetGuardViewModel")
+
           for desc, sig in [
               ("Landroidx/work/impl/WorkDatabase_Impl;", "()V"),
+              ("Landroidx/work/WorkManagerInitializer;", "()V"),
               ("Lcom/zaswix/shield/worker/QuotaCheckWorker;", "(Landroid/content/Context;Landroidx/work/WorkerParameters;)V"),
-              ("Lcom/zaswix/shield/ui/NetGuardViewModel;", "(Landroid/app/Application;)V"),
+              (vm_dex, "(Landroid/app/Application;)V"),
           ]:
               m = re.search(rf"Class descriptor\s*:\s*'{re.escape(desc)}'.*?(?=Class descriptor|\Z)", text, re.S)
               assert m, f"Missing class in release DEX: {desc}"
