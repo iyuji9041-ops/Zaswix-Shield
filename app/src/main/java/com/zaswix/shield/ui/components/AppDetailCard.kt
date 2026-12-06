@@ -59,23 +59,7 @@ import com.zaswix.shield.data.stats.AppNetworkUsage
 import com.zaswix.shield.data.stats.ByteFormatters
 import com.zaswix.shield.ui.theme.MetricMediumStyle
 import com.zaswix.shield.ui.theme.MetricSmallStyle
-import com.zaswix.shield.ui.theme.ShieldActivePillBg
-import com.zaswix.shield.ui.theme.ShieldAmber
-import com.zaswix.shield.ui.theme.ShieldBorder
-import com.zaswix.shield.ui.theme.ShieldCoral
-import com.zaswix.shield.ui.theme.ShieldCoralBg
-import com.zaswix.shield.ui.theme.ShieldCoralBorder
-import com.zaswix.shield.ui.theme.ShieldCoralRowBg
-import com.zaswix.shield.ui.theme.ShieldElevated
-import com.zaswix.shield.ui.theme.ShieldInnerDivider
-import com.zaswix.shield.ui.theme.ShieldMuted
-import com.zaswix.shield.ui.theme.ShieldOnPeach
-import com.zaswix.shield.ui.theme.ShieldPeach
-import com.zaswix.shield.ui.theme.ShieldSage
-import com.zaswix.shield.ui.theme.ShieldSageBg
-import com.zaswix.shield.ui.theme.ShieldSageBorder
-import com.zaswix.shield.ui.theme.ShieldSurface
-import com.zaswix.shield.ui.theme.ShieldText
+import com.zaswix.shield.ui.theme.ShieldTheme
 
 /**
  * Full-capsule pill application card matching the prototype HTML layout: 40.dp circular app
@@ -103,15 +87,16 @@ fun AppDetailCard(
         }
     }
 
+    val c = ShieldTheme.colors
     var expanded by rememberSaveable(app.packageName) { mutableStateOf(false) }
     val canExpand = onToggleQuotaBlocked != null || showPackageName
     val cardShape = if (expanded) RoundedCornerShape(26.dp) else RoundedCornerShape(50)
 
-    val containerColor = if (isBlocked) ShieldCoralRowBg else ShieldSurface
+    val containerColor = if (isBlocked) c.dangerRowBg else c.bgCard
     val borderStroke = if (isBlocked) {
-        BorderStroke(1.dp, ShieldCoral.copy(alpha = 0.45f))
+        BorderStroke(1.dp, c.dangerBorder)
     } else {
-        BorderStroke(1.dp, ShieldBorder)
+        BorderStroke(1.dp, c.borderSubtle)
     }
 
     val usageFraction = if (maxUsageBytes > 0L && app.totalBytes > 0L) {
@@ -150,8 +135,8 @@ fun AppDetailCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(ShieldElevated)
-                        .border(1.dp, ShieldBorder, CircleShape),
+                        .background(c.bgElevated)
+                        .border(1.dp, c.borderSubtle, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     val bitmap = iconBitmap
@@ -166,7 +151,7 @@ fun AppDetailCard(
                         Icon(
                             imageVector = Icons.Rounded.Apps,
                             contentDescription = stringResource(R.string.cd_app_icon, app.appName),
-                            tint = ShieldMuted,
+                            tint = c.textMuted,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -195,7 +180,7 @@ fun AppDetailCard(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
-                                color = ShieldText,
+                                color = c.textMain,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -203,10 +188,10 @@ fun AppDetailCard(
 
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (isBlocked) ShieldCoralBg else ShieldSageBg,
+                                color = if (isBlocked) c.dangerTint else c.okTint,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isBlocked) ShieldCoralBorder else ShieldSageBorder,
+                                    if (isBlocked) c.dangerBorder else c.okBorder,
                                 ),
                             ) {
                                 Text(
@@ -217,7 +202,7 @@ fun AppDetailCard(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = if (isBlocked) ShieldCoral else ShieldSage,
+                                    color = if (isBlocked) c.danger else c.ok,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
@@ -225,13 +210,13 @@ fun AppDetailCard(
                             if (app.isSystemApp) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = ShieldElevated,
-                                    border = BorderStroke(1.dp, ShieldBorder),
+                                    color = c.bgElevated,
+                                    border = BorderStroke(1.dp, c.borderSubtle),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.app_badge_system),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = ShieldMuted,
+                                        color = c.textMuted,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                     )
                                 }
@@ -246,7 +231,7 @@ fun AppDetailCard(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            color = ShieldText,
+                            color = c.textMain,
                             maxLines = 1,
                         )
                     }
@@ -263,13 +248,13 @@ fun AppDetailCard(
                             Icon(
                                 imageVector = Icons.Rounded.SignalCellularAlt,
                                 contentDescription = stringResource(R.string.cd_mobile_data_icon),
-                                tint = ShieldPeach,
+                                tint = c.accent,
                                 modifier = Modifier.size(11.dp),
                             )
                             Text(
                                 text = ByteFormatters.formatBytes(app.mobile.totalBytes),
                                 style = MetricSmallStyle.copy(fontSize = 10.sp),
-                                color = ShieldMuted,
+                                color = c.textMuted,
                             )
                         }
 
@@ -280,25 +265,25 @@ fun AppDetailCard(
                             Icon(
                                 imageVector = Icons.Rounded.Wifi,
                                 contentDescription = stringResource(R.string.cd_wifi_data_icon),
-                                tint = ShieldAmber,
+                                tint = c.warn,
                                 modifier = Modifier.size(11.dp),
                             )
                             Text(
                                 text = ByteFormatters.formatBytes(app.wifi.totalBytes),
                                 style = MetricSmallStyle.copy(fontSize = 10.sp),
-                                color = ShieldMuted,
+                                color = c.textMuted,
                             )
                         }
 
                         if (isQuotaBlocked) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = ShieldActivePillBg,
+                                color = c.activePillBg,
                             ) {
                                 Text(
                                     text = stringResource(R.string.app_badge_quota_armed),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = ShieldPeach,
+                                    color = c.accent,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 )
                             }
@@ -313,8 +298,8 @@ fun AppDetailCard(
                             .padding(top = 4.dp)
                             .height(6.dp)
                             .clip(RoundedCornerShape(50)),
-                        color = if (isBlocked) ShieldCoral else ShieldPeach,
-                        trackColor = ShieldElevated,
+                        color = if (isBlocked) c.danger else c.accent,
+                        trackColor = c.bgElevated,
                         strokeCap = StrokeCap.Round,
                     )
                 }
@@ -344,13 +329,13 @@ fun AppDetailCard(
                             )
                         },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = ShieldOnPeach,
-                            checkedTrackColor = ShieldCoral,
-                            checkedIconColor = ShieldCoral,
-                            uncheckedThumbColor = ShieldMuted,
-                            uncheckedTrackColor = ShieldElevated,
-                            uncheckedBorderColor = ShieldSwitchOutlineCompat,
-                            uncheckedIconColor = ShieldElevated,
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.danger,
+                            checkedIconColor = c.danger,
+                            uncheckedThumbColor = c.textMuted,
+                            uncheckedTrackColor = c.bgElevated,
+                            uncheckedBorderColor = c.switchOutline,
+                            uncheckedIconColor = c.bgElevated,
                         ),
                     )
                 }
@@ -362,14 +347,14 @@ fun AppDetailCard(
                         .fillMaxWidth()
                         .padding(start = 4.dp, end = 4.dp, top = 8.dp),
                 ) {
-                    HorizontalDivider(color = ShieldInnerDivider)
+                    HorizontalDivider(color = c.dividerInner)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     if (showPackageName) {
                         Text(
                             text = app.packageName,
                             style = MaterialTheme.typography.bodySmall,
-                            color = ShieldMuted,
+                            color = c.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(bottom = if (onToggleQuotaBlocked != null) 6.dp else 0.dp),
@@ -385,7 +370,7 @@ fun AppDetailCard(
                             Text(
                                 text = stringResource(R.string.app_quota_block_toggle),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isQuotaBlocked) ShieldPeach else ShieldMuted,
+                                color = if (isQuotaBlocked) c.accent else c.textMuted,
                                 modifier = Modifier.weight(1f),
                             )
                             Switch(
@@ -400,5 +385,3 @@ fun AppDetailCard(
         }
     }
 }
-
-private val ShieldSwitchOutlineCompat = com.zaswix.shield.ui.theme.ShieldSwitchOutline

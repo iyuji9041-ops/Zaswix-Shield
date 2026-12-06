@@ -59,10 +59,13 @@ class NetworkStatsRepository(private val context: Context) {
      * Always resolves installed applications even before Usage Access is granted
      * so users can still configure per-app firewall block rules immediately.
      */
-    suspend fun fetchUsageSnapshot(interval: UsageInterval): NetworkSummarySnapshot =
+    suspend fun fetchUsageSnapshot(
+        interval: UsageInterval,
+        dayOffset: Int = 0,
+    ): NetworkSummarySnapshot =
         withContext(Dispatchers.IO) {
             val hasAccess = hasUsageStatsPermission()
-            val (startMillis, endMillis) = interval.timeRangeMillis()
+            val (startMillis, endMillis) = interval.timeRangeMillis(dayOffset = dayOffset)
 
             val mobileByUid = if (hasAccess) {
                 queryUidTotals(ConnectivityManager.TYPE_MOBILE, startMillis, endMillis)

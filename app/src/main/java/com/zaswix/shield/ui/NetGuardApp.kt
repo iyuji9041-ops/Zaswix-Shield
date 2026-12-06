@@ -6,7 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -26,11 +29,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -65,24 +71,13 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zaswix.shield.R
+import com.zaswix.shield.ui.components.ThemeStudioSheet
 import com.zaswix.shield.ui.screens.AppsControlScreen
 import com.zaswix.shield.ui.screens.DashboardScreen
 import com.zaswix.shield.ui.screens.PermissionsOnboardingSheet
-import com.zaswix.shield.ui.theme.ShieldActivePillBg
-import com.zaswix.shield.ui.theme.ShieldActivePillBorder
-import com.zaswix.shield.ui.theme.ShieldBg
-import com.zaswix.shield.ui.theme.ShieldBorder
-import com.zaswix.shield.ui.theme.ShieldCoral
-import com.zaswix.shield.ui.theme.ShieldDock
-import com.zaswix.shield.ui.theme.ShieldDockBorder
-import com.zaswix.shield.ui.theme.ShieldElevated
-import com.zaswix.shield.ui.theme.ShieldHeaderDivider
-import com.zaswix.shield.ui.theme.ShieldMuted
-import com.zaswix.shield.ui.theme.ShieldPeach
-import com.zaswix.shield.ui.theme.ShieldSage
-import com.zaswix.shield.ui.theme.ShieldSageBg
-import com.zaswix.shield.ui.theme.ShieldSageBorder
-import com.zaswix.shield.ui.theme.ShieldText
+import com.zaswix.shield.ui.theme.NetGuardTheme
+import com.zaswix.shield.ui.theme.ShieldTheme
+import com.zaswix.shield.ui.theme.findShieldTheme
 
 enum class LaunchNotificationAction {
     START_FIREWALL,
@@ -107,9 +102,28 @@ fun NetGuardApp(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeThemePreset = findShieldTheme(uiState.selectedThemeId)
+
+    LaunchedEffect(activeThemePreset.colors.isDark) {
+        val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        val isDark = activeThemePreset.colors.isDark
+        activity.enableEdgeToEdge(
+            statusBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            },
+        )
+    }
 
     var currentDestination by rememberSaveable { mutableStateOf(NetGuardDestination.DASHBOARD) }
     var showPermissionsSheet by rememberSaveable { mutableStateOf(false) }
+    var showThemeStudioSheet by rememberSaveable { mutableStateOf(false) }
     var pendingStartFirewallAfterConsent by rememberSaveable { mutableStateOf(false) }
 
     val vpnConsentLauncher = rememberLauncherForActivityResult(
@@ -198,175 +212,194 @@ fun NetGuardApp(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 600.dp
+    NetGuardTheme(themeId = uiState.selectedThemeId, dynamicColor = false) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 600.dp
 
-        val statusLabelRes = when {
-            uiState.isFirewallActive && uiState.effectiveBlockedPackages.isEmpty() ->
-                R.string.firewall_status_idle
-            uiState.isFirewallActive && uiState.isBlockingCurrentTransport ->
-                R.string.firewall_status_active
-            else -> R.string.firewall_status_standby
-        }
-        val isActivelyProtecting =
-            uiState.isFirewallActive && uiState.effectiveBlockedPackages.isNotEmpty() && uiState.isBlockingCurrentTransport
+            val statusLabelRes = when {
+                uiState.isFirewallActive && uiState.effectiveBlockedPackages.isEmpty() ->
+                    R.string.firewall_status_idle
+                uiState.isFirewallActive && uiState.isBlockingCurrentTransport ->
+                    R.string.firewall_status_active
+                else -> R.string.firewall_status_standby
+            }
+            val isActivelyProtecting =
+                uiState.isFirewallActive && uiState.effectiveBlockedPackages.isNotEmpty() && uiState.isBlockingCurrentTransport
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = if (useNavigationRail) {
-                WindowInsets.safeDrawing
-            } else {
-                WindowInsets(0, 0, 0, 0)
-            },
-            topBar = {
-                PrototypeHeaderBar(
-                    statusBadgeText = stringResource(statusLabelRes),
-                    isFirewallActive = isActivelyProtecting,
-                    missingPermission = uiState.missingRequiredPermission,
-                    onOpenPermissions = { showPermissionsSheet = true },
-                    onRefreshStats = { viewModel.refreshStats() },
-                )
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (useNavigationRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            NavigationRailItem(
-                                selected = currentDestination == NetGuardDestination.DASHBOARD,
-                                onClick = { currentDestination = NetGuardDestination.DASHBOARD },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Dashboard,
-                                        contentDescription = stringResource(R.string.nav_dashboard),
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_dashboard)) },
-                                modifier = Modifier.testTag("rail_item_dashboard"),
-                            )
-                            NavigationRailItem(
-                                selected = currentDestination == NetGuardDestination.APPS_CONTROL,
-                                onClick = { currentDestination = NetGuardDestination.APPS_CONTROL },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Apps,
-                                        contentDescription = stringResource(R.string.nav_apps_control),
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_apps_control)) },
-                                modifier = Modifier.testTag("rail_item_apps"),
-                            )
-                        }
-                    }
-
-                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        when (currentDestination) {
-                            NetGuardDestination.DASHBOARD -> {
-                                DashboardScreen(
-                                    uiState = uiState,
-                                    iconCache = viewModel.iconCache,
-                                    onToggleFirewall = { enable ->
-                                        val consentIntent = viewModel.requestFirewallToggle(enable)
-                                        if (consentIntent != null) {
-                                            pendingStartFirewallAfterConsent = true
-                                            vpnConsentLauncher.launch(consentIntent)
-                                        }
-                                    },
-                                    onSelectBlockNetworkMode = viewModel::setBlockNetworkMode,
-                                    onSelectInterval = viewModel::selectInterval,
-                                    onUpdateDailyQuotaMb = viewModel::setDailyQuotaMb,
-                                    onToggleAutoBlockOnBreach = viewModel::setAutoBlockOnQuotaBreach,
-                                    onToggleAppBlocked = viewModel::togglePackageBlocked,
-                                    onDismissVpnConflictNotice = viewModel::dismissVpnConflictNotice,
-                                    onDismissVpnError = viewModel::dismissVpnError,
-                                    onNavigateToApps = {
-                                        currentDestination = NetGuardDestination.APPS_CONTROL
-                                    },
-                                    onOpenPermissions = { showPermissionsSheet = true },
-                                    onRequestNetworkDetails = {
-                                        networkDetailPermissionLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                                Manifest.permission.READ_PHONE_STATE,
-                                            ),
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (useNavigationRail) {
+                    WindowInsets.safeDrawing
+                } else {
+                    WindowInsets(0, 0, 0, 0)
+                },
+                topBar = {
+                    PrototypeHeaderBar(
+                        activeThemeName = activeThemePreset.name,
+                        statusBadgeText = stringResource(statusLabelRes),
+                        isFirewallActive = isActivelyProtecting,
+                        missingPermission = uiState.missingRequiredPermission,
+                        onOpenPermissions = { showPermissionsSheet = true },
+                        onOpenThemeStudio = { showThemeStudioSheet = true },
+                        onRefreshStats = { viewModel.refreshStats() },
+                    )
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useNavigationRail) {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                NavigationRailItem(
+                                    selected = currentDestination == NetGuardDestination.DASHBOARD,
+                                    onClick = { currentDestination = NetGuardDestination.DASHBOARD },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Dashboard,
+                                            contentDescription = stringResource(R.string.nav_dashboard),
                                         )
                                     },
+                                    label = { Text(stringResource(R.string.nav_dashboard)) },
+                                    modifier = Modifier.testTag("rail_item_dashboard"),
                                 )
-                            }
-
-                            NetGuardDestination.APPS_CONTROL -> {
-                                AppsControlScreen(
-                                    uiState = uiState,
-                                    iconCache = viewModel.iconCache,
-                                    onSearchQueryChange = viewModel::updateSearchQuery,
-                                    onSelectFilterMode = viewModel::setAppFilterMode,
-                                    onToggleShowSystemApps = viewModel::toggleShowSystemApps,
-                                    onToggleSortByUsage = viewModel::toggleSortByUsage,
-                                    onToggleAppBlocked = viewModel::togglePackageBlocked,
-                                    onToggleAppQuotaBlocked = viewModel::toggleQuotaBlockPackage,
-                                    onClearAllBlocked = viewModel::clearAllBlockedPackages,
-                                    onNavigateBack = {
-                                        currentDestination = NetGuardDestination.DASHBOARD
+                                NavigationRailItem(
+                                    selected = currentDestination == NetGuardDestination.APPS_CONTROL,
+                                    onClick = { currentDestination = NetGuardDestination.APPS_CONTROL },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Apps,
+                                            contentDescription = stringResource(R.string.nav_apps_control),
+                                        )
                                     },
+                                    label = { Text(stringResource(R.string.nav_apps_control)) },
+                                    modifier = Modifier.testTag("rail_item_apps"),
                                 )
                             }
                         }
 
-                        if (uiState.isLoading) {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .align(Alignment.TopCenter),
-                            )
+                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                            when (currentDestination) {
+                                NetGuardDestination.DASHBOARD -> {
+                                    DashboardScreen(
+                                        uiState = uiState,
+                                        iconCache = viewModel.iconCache,
+                                        onToggleFirewall = { enable ->
+                                            val consentIntent = viewModel.requestFirewallToggle(enable)
+                                            if (consentIntent != null) {
+                                                pendingStartFirewallAfterConsent = true
+                                                vpnConsentLauncher.launch(consentIntent)
+                                            }
+                                        },
+                                        onSelectBlockNetworkMode = viewModel::setBlockNetworkMode,
+                                        onSelectInterval = viewModel::selectInterval,
+                                        onSelectDayOffset = viewModel::selectDayOffset,
+                                        onUpdateDailyQuotaMb = viewModel::setDailyQuotaMb,
+                                        onToggleAutoBlockOnBreach = viewModel::setAutoBlockOnQuotaBreach,
+                                        onToggleAppBlocked = viewModel::togglePackageBlocked,
+                                        onDismissVpnConflictNotice = viewModel::dismissVpnConflictNotice,
+                                        onDismissVpnError = viewModel::dismissVpnError,
+                                        onNavigateToApps = {
+                                            currentDestination = NetGuardDestination.APPS_CONTROL
+                                        },
+                                        onOpenPermissions = { showPermissionsSheet = true },
+                                        onRequestNetworkDetails = {
+                                            networkDetailPermissionLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                    Manifest.permission.READ_PHONE_STATE,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+
+                                NetGuardDestination.APPS_CONTROL -> {
+                                    AppsControlScreen(
+                                        uiState = uiState,
+                                        iconCache = viewModel.iconCache,
+                                        onSearchQueryChange = viewModel::updateSearchQuery,
+                                        onSelectFilterMode = viewModel::setAppFilterMode,
+                                        onToggleShowSystemApps = viewModel::toggleShowSystemApps,
+                                        onToggleSortByUsage = viewModel::toggleSortByUsage,
+                                        onToggleAppBlocked = viewModel::togglePackageBlocked,
+                                        onToggleAppQuotaBlocked = viewModel::toggleQuotaBlockPackage,
+                                        onClearAllBlocked = viewModel::clearAllBlockedPackages,
+                                        onNavigateBack = {
+                                            currentDestination = NetGuardDestination.DASHBOARD
+                                        },
+                                    )
+                                }
+                            }
+
+                            if (uiState.isLoading) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.TopCenter),
+                                )
+                            }
                         }
                     }
-                }
 
-                if (!useNavigationRail) {
-                    FloatingPillDock(
-                        currentDestination = currentDestination,
-                        onSelectDestination = { currentDestination = it },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = 14.dp),
-                    )
+                    if (!useNavigationRail) {
+                        FloatingPillDock(
+                            currentDestination = currentDestination,
+                            onSelectDestination = { currentDestination = it },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 14.dp),
+                        )
+                    }
                 }
             }
         }
-    }
 
-    if (showPermissionsSheet) {
-        PermissionsOnboardingSheet(
-            hasUsageAccess = uiState.hasUsageAccess,
-            hasVpnConsent = uiState.hasVpnConsent,
-            hasNotificationPermission = uiState.hasNotificationPermission,
-            onRequestUsageAccess = ::launchUsageAccessSettings,
-            onRequestVpnConsent = { launchVpnConsent(startAfterGrant = false) },
-            onRequestNotifications = ::launchNotificationRequest,
-            onDismiss = { showPermissionsSheet = false },
-        )
+        if (showPermissionsSheet) {
+            PermissionsOnboardingSheet(
+                hasUsageAccess = uiState.hasUsageAccess,
+                hasVpnConsent = uiState.hasVpnConsent,
+                hasNotificationPermission = uiState.hasNotificationPermission,
+                onRequestUsageAccess = ::launchUsageAccessSettings,
+                onRequestVpnConsent = { launchVpnConsent(startAfterGrant = false) },
+                onRequestNotifications = ::launchNotificationRequest,
+                onDismiss = { showPermissionsSheet = false },
+            )
+        }
+
+        if (showThemeStudioSheet) {
+            ThemeStudioSheet(
+                selectedThemeId = uiState.selectedThemeId,
+                onSelectTheme = { themeId ->
+                    viewModel.setSelectedThemeId(themeId)
+                    showThemeStudioSheet = false
+                },
+                onDismiss = { showThemeStudioSheet = false },
+            )
+        }
     }
 }
 
 @Composable
 private fun PrototypeHeaderBar(
+    activeThemeName: String,
     statusBadgeText: String,
     isFirewallActive: Boolean,
     missingPermission: Boolean,
     onOpenPermissions: () -> Unit,
+    onOpenThemeStudio: () -> Unit,
     onRefreshStats: () -> Unit,
 ) {
+    val c = ShieldTheme.colors
     Surface(
-        color = ShieldBg,
+        color = c.bgApp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -374,15 +407,15 @@ private fun PrototypeHeaderBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     onClick = onOpenPermissions,
                     shape = CircleShape,
-                    color = ShieldElevated,
-                    border = BorderStroke(1.dp, ShieldBorder),
+                    color = c.bgElevated,
+                    border = BorderStroke(1.dp, c.borderSubtle),
                     modifier = Modifier
                         .size(38.dp)
                         .testTag("top_bar_permissions_button"),
@@ -391,40 +424,78 @@ private fun PrototypeHeaderBar(
                         Icon(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = stringResource(R.string.cd_open_permissions),
-                            tint = if (missingPermission) ShieldCoral else ShieldPeach,
+                            tint = if (missingPermission) c.danger else c.accent,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
 
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.dashboard_title),
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 17.sp,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = ShieldText,
+                        color = c.textMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (isFirewallActive) ShieldSageBg else ShieldElevated,
+                        color = if (isFirewallActive) c.okTint else c.bgElevated,
                         border = BorderStroke(
                             1.dp,
-                            if (isFirewallActive) ShieldSageBorder else ShieldBorder,
+                            if (isFirewallActive) c.okBorder else c.borderSubtle,
                         ),
                     ) {
                         Text(
                             text = statusBadgeText,
                             style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (isFirewallActive) c.ok else c.textMuted,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenThemeStudio,
+                    shape = RoundedCornerShape(50),
+                    color = c.bgElevated,
+                    border = BorderStroke(1.dp, c.borderSubtle),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .widthIn(max = 128.dp)
+                        .testTag("top_bar_theme_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = stringResource(R.string.cd_open_theme_studio),
+                            tint = c.accent,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = activeThemeName,
+                            style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = if (isFirewallActive) ShieldSage else ShieldMuted,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            color = c.textMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -432,8 +503,8 @@ private fun PrototypeHeaderBar(
                 Surface(
                     onClick = onRefreshStats,
                     shape = CircleShape,
-                    color = ShieldElevated,
-                    border = BorderStroke(1.dp, ShieldBorder),
+                    color = c.bgElevated,
+                    border = BorderStroke(1.dp, c.borderSubtle),
                     modifier = Modifier
                         .size(38.dp)
                         .testTag("top_bar_refresh_button"),
@@ -442,13 +513,13 @@ private fun PrototypeHeaderBar(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.cd_refresh_stats),
-                            tint = ShieldText,
+                            tint = c.textMain,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = ShieldHeaderDivider)
+            HorizontalDivider(thickness = 1.dp, color = c.dividerInner)
         }
     }
 }
@@ -459,12 +530,13 @@ private fun FloatingPillDock(
     onSelectDestination: (NetGuardDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = ShieldDock,
+        color = c.bgDock,
         shadowElevation = 14.dp,
-        border = BorderStroke(1.dp, ShieldDockBorder),
+        border = BorderStroke(1.dp, c.dockBorder),
     ) {
         Row(
             modifier = Modifier.padding(6.dp),
@@ -497,14 +569,15 @@ private fun DockPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     Surface(
         modifier = modifier
             .height(40.dp)
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
-        color = if (selected) ShieldActivePillBg else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, ShieldActivePillBorder) else null,
+        color = if (selected) c.activePillBg else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, c.activePillBorder) else null,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -514,7 +587,7 @@ private fun DockPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (selected) ShieldPeach else ShieldMuted,
+                tint = if (selected) c.accent else c.textMuted,
                 modifier = Modifier.size(16.dp),
             )
             Text(
@@ -523,7 +596,7 @@ private fun DockPillButton(
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                color = if (selected) ShieldPeach else ShieldMuted,
+                color = if (selected) c.accent else c.textMuted,
             )
         }
     }

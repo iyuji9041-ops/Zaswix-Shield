@@ -1,111 +1,123 @@
 package com.zaswix.shield.ui.theme
 
 import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 
-private val NetGuardDarkColorScheme = darkColorScheme(
-    primary = SlatePrimaryDark,
-    onPrimary = SlateOnPrimaryDark,
-    primaryContainer = SlatePrimaryContainerDark,
-    onPrimaryContainer = SlateOnPrimaryContainerDark,
-    secondary = SlateSecondaryDark,
-    onSecondary = SlateOnSecondaryDark,
-    secondaryContainer = SlateSecondaryContainerDark,
-    onSecondaryContainer = SlateOnSecondaryContainerDark,
-    tertiary = SlateTertiaryDark,
-    onTertiary = SlateOnTertiaryDark,
-    tertiaryContainer = SlateTertiaryContainerDark,
-    onTertiaryContainer = SlateOnTertiaryContainerDark,
-    error = SlateErrorDark,
-    onError = SlateOnErrorDark,
-    errorContainer = SlateErrorContainerDark,
-    onErrorContainer = SlateOnErrorContainerDark,
-    background = SlateBackgroundDark,
-    onBackground = SlateOnBackgroundDark,
-    surface = SlateSurfaceDark,
-    onSurface = SlateOnSurfaceDark,
-    surfaceVariant = SlateSurfaceVariantDark,
-    onSurfaceVariant = SlateOnSurfaceVariantDark,
-    outline = SlateOutlineDark,
-    outlineVariant = SlateOutlineVariantDark,
-    surfaceContainerLowest = SurfaceContainerLowestDark,
-    surfaceContainerLow = SurfaceContainerLowDark,
-    surfaceContainer = SurfaceContainerDark,
-    surfaceContainerHigh = SurfaceContainerHighDark,
-    surfaceContainerHighest = SurfaceContainerHighestDark,
-)
+val LocalShieldColors = staticCompositionLocalOf<ShieldColors> { WarmEspressoTheme.colors }
 
-private val NetGuardLightColorScheme = lightColorScheme(
-    primary = SlatePrimaryLight,
-    onPrimary = SlateOnPrimaryLight,
-    primaryContainer = SlatePrimaryContainerLight,
-    onPrimaryContainer = SlateOnPrimaryContainerLight,
-    secondary = SlateSecondaryLight,
-    onSecondary = SlateOnSecondaryLight,
-    secondaryContainer = SlateSecondaryContainerLight,
-    onSecondaryContainer = SlateOnSecondaryContainerLight,
-    tertiary = SlateTertiaryLight,
-    onTertiary = SlateOnTertiaryLight,
-    tertiaryContainer = SlateTertiaryContainerLight,
-    onTertiaryContainer = SlateOnTertiaryContainerLight,
-    error = SlateErrorLight,
-    onError = SlateOnErrorLight,
-    errorContainer = SlateErrorContainerLight,
-    onErrorContainer = SlateOnErrorContainerLight,
-    background = SlateBackgroundLight,
-    onBackground = SlateOnBackgroundLight,
-    surface = SlateSurfaceLight,
-    onSurface = SlateOnSurfaceLight,
-    surfaceVariant = SlateSurfaceVariantLight,
-    onSurfaceVariant = SlateOnSurfaceVariantLight,
-    outline = SlateOutlineLight,
-    outlineVariant = SlateOutlineVariantLight,
-    surfaceContainerLowest = SurfaceContainerLowestLight,
-    surfaceContainerLow = SurfaceContainerLowLight,
-    surfaceContainer = SurfaceContainerLight,
-    surfaceContainerHigh = SurfaceContainerHighLight,
-    surfaceContainerHighest = SurfaceContainerHighestLight,
-)
+object ShieldTheme {
+    val colors: ShieldColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalShieldColors.current
+}
 
-/**
- * Material 3 theme using the exact Zaswix Shield warm espresso & peach pill palette.
- */
-@Composable
-fun NetGuardTheme(
-    darkTheme: Boolean = true,
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> NetGuardDarkColorScheme
-        else -> NetGuardLightColorScheme
+private fun ShieldColors.toMaterialColorScheme(): ColorScheme {
+    val solidCard = bgCard.compositeOver(bgApp)
+    val solidElevated = bgElevated.compositeOver(bgApp)
+    val okContainer = okTint.compositeOver(solidCard)
+    val dangerContainer = dangerTint.compositeOver(solidCard)
+    return if (isDark) {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            primaryContainer = activePillBg,
+            onPrimaryContainer = accent,
+            secondary = subtextPill,
+            onSecondary = onAccent,
+            secondaryContainer = solidElevated,
+            onSecondaryContainer = textMain,
+            tertiary = ok,
+            onTertiary = onOk,
+            tertiaryContainer = okContainer,
+            onTertiaryContainer = ok,
+            error = danger,
+            onError = onAccent,
+            errorContainer = dangerContainer,
+            onErrorContainer = danger,
+            background = bgApp,
+            onBackground = textMain,
+            surface = bgApp,
+            onSurface = textMain,
+            surfaceVariant = solidElevated,
+            onSurfaceVariant = textMuted,
+            outline = switchOutline,
+            outlineVariant = borderSubtle,
+            surfaceContainerLowest = bgApp,
+            surfaceContainerLow = bgModal,
+            surfaceContainer = solidElevated,
+            surfaceContainerHigh = solidElevated,
+            surfaceContainerHighest = activePillBg,
+        )
+    } else {
+        lightColorScheme(
+            primary = accent,
+            onPrimary = onAccent,
+            primaryContainer = activePillBg,
+            onPrimaryContainer = accent,
+            secondary = subtextPill,
+            onSecondary = onAccent,
+            secondaryContainer = solidElevated,
+            onSecondaryContainer = textMain,
+            tertiary = ok,
+            onTertiary = onOk,
+            tertiaryContainer = okContainer,
+            onTertiaryContainer = ok,
+            error = danger,
+            onError = onAccent,
+            errorContainer = dangerContainer,
+            onErrorContainer = danger,
+            background = bgApp,
+            onBackground = textMain,
+            surface = bgApp,
+            onSurface = textMain,
+            surfaceVariant = solidElevated,
+            onSurfaceVariant = textMuted,
+            outline = switchOutline,
+            outlineVariant = borderSubtle,
+            surfaceContainerLowest = bgApp,
+            surfaceContainerLow = bgModal,
+            surfaceContainer = solidElevated,
+            surfaceContainerHigh = solidElevated,
+            surfaceContainerHighest = activePillBg,
+        )
     }
-
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content,
-    )
 }
 
 /**
- * Preserved alias so template tests and previews referencing MyApplicationTheme remain valid.
+ * Material 3 + custom Zaswix Shield token theme supporting all 12 built-in non-neon themes.
  */
 @Composable
-fun MyApplicationTheme(
-    darkTheme: Boolean = true,
+fun NetGuardTheme(
+    themeId: String = WarmEspressoTheme.id,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    NetGuardTheme(darkTheme = darkTheme, dynamicColor = dynamicColor, content = content)
+    val preset = findShieldTheme(themeId)
+    val shieldColors = preset.colors
+    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        if (shieldColors.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        shieldColors.toMaterialColorScheme()
+    }
+
+    CompositionLocalProvider(LocalShieldColors provides shieldColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content,
+        )
+    }
 }

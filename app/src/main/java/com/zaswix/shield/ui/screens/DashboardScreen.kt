@@ -28,12 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Tune
@@ -82,6 +85,7 @@ import com.zaswix.shield.R
 import com.zaswix.shield.data.firewall.BlockNetworkMode
 import com.zaswix.shield.data.network.NetKind
 import com.zaswix.shield.data.network.NetUsageRow
+import com.zaswix.shield.data.network.RebootTrafficTotals
 import com.zaswix.shield.data.stats.AppIconCache
 import com.zaswix.shield.data.stats.ByteFormatters
 import com.zaswix.shield.data.stats.TrafficBreakdown
@@ -91,26 +95,11 @@ import com.zaswix.shield.ui.components.AppDetailCard
 import com.zaswix.shield.ui.theme.MetricLargeStyle
 import com.zaswix.shield.ui.theme.MetricMediumStyle
 import com.zaswix.shield.ui.theme.MetricSmallStyle
-import com.zaswix.shield.ui.theme.ShieldActivePillBg
-import com.zaswix.shield.ui.theme.ShieldActivePillBorder
-import com.zaswix.shield.ui.theme.ShieldAmber
-import com.zaswix.shield.ui.theme.ShieldBg
-import com.zaswix.shield.ui.theme.ShieldBorder
-import com.zaswix.shield.ui.theme.ShieldCoral
-import com.zaswix.shield.ui.theme.ShieldCoralBg
-import com.zaswix.shield.ui.theme.ShieldElevated
-import com.zaswix.shield.ui.theme.ShieldInnerDivider
-import com.zaswix.shield.ui.theme.ShieldMuted
-import com.zaswix.shield.ui.theme.ShieldOnPeach
-import com.zaswix.shield.ui.theme.ShieldOnSage
-import com.zaswix.shield.ui.theme.ShieldPeach
-import com.zaswix.shield.ui.theme.ShieldSage
-import com.zaswix.shield.ui.theme.ShieldSageBg
-import com.zaswix.shield.ui.theme.ShieldSageBorder
-import com.zaswix.shield.ui.theme.ShieldSubtextPill
-import com.zaswix.shield.ui.theme.ShieldSurface
-import com.zaswix.shield.ui.theme.ShieldSwitchOutline
-import com.zaswix.shield.ui.theme.ShieldText
+import com.zaswix.shield.ui.theme.ShieldTheme
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -128,6 +117,7 @@ fun DashboardScreen(
     onToggleFirewall: (Boolean) -> Unit,
     onSelectBlockNetworkMode: (BlockNetworkMode) -> Unit,
     onSelectInterval: (UsageInterval) -> Unit,
+    onSelectDayOffset: (Int) -> Unit,
     onUpdateDailyQuotaMb: (Long) -> Unit,
     onToggleAutoBlockOnBreach: (Boolean) -> Unit,
     onToggleAppBlocked: (String) -> Unit,
@@ -138,7 +128,9 @@ fun DashboardScreen(
     onRequestNetworkDetails: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     var showQuotaDialog by rememberSaveable { mutableStateOf(false) }
+    val periodLabel = formatPeriodLabel(uiState.selectedInterval, uiState.selectedDayOffset)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -191,10 +183,19 @@ fun DashboardScreen(
             }
 
             item(key = "interval_selector") {
-                IntervalSelectorRow(
-                    selected = uiState.selectedInterval,
-                    onSelect = onSelectInterval,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IntervalSelectorRow(
+                        selected = uiState.selectedInterval,
+                        onSelect = onSelectInterval,
+                    )
+                    if (uiState.selectedInterval == UsageInterval.TODAY) {
+                        DayStepperPillRow(
+                            dayOffset = uiState.selectedDayOffset,
+                            dateSubtitle = formatDayFullLabel(uiState.selectedDayOffset),
+                            onSelectDayOffset = onSelectDayOffset,
+                        )
+                    }
+                }
             }
 
             item(key = "usage_summary_row") {
@@ -206,7 +207,7 @@ fun DashboardScreen(
                         title = stringResource(R.string.card_mobile_data),
                         breakdown = uiState.totalMobile,
                         icon = Icons.Rounded.SignalCellularAlt,
-                        accentTint = ShieldPeach,
+                        accentTint = c.accent,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("mobile_usage_card"),
@@ -215,7 +216,7 @@ fun DashboardScreen(
                         title = stringResource(R.string.card_wifi_data),
                         breakdown = uiState.totalWifi,
                         icon = Icons.Rounded.Wifi,
-                        accentTint = ShieldAmber,
+                        accentTint = c.warn,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("wifi_usage_card"),
@@ -229,7 +230,9 @@ fun DashboardScreen(
                     dailyQuotaMb = uiState.dailyQuotaMb,
                     progress = uiState.dailyQuotaProgress,
                     isBreached = uiState.isQuotaBreached,
+                    periodLabel = periodLabel,
                     networkRows = uiState.networkBreakdown,
+                    rebootTraffic = uiState.rebootTraffic,
                     hasNetworkPermission = uiState.hasNetworkDetailPermission,
                     onEditQuotaClick = { showQuotaDialog = true },
                     onRequestNetworkPermissions = onRequestNetworkDetails,
@@ -257,13 +260,13 @@ fun DashboardScreen(
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = ShieldText,
+                        color = c.textMain,
                     )
                     Surface(
                         onClick = onNavigateToApps,
                         shape = RoundedCornerShape(50),
-                        color = ShieldElevated,
-                        border = BorderStroke(1.dp, ShieldBorder),
+                        color = c.bgElevated,
+                        border = BorderStroke(1.dp, c.borderSubtle),
                         modifier = Modifier.testTag("top_apps_manage_all_button"),
                     ) {
                         Text(
@@ -272,7 +275,7 @@ fun DashboardScreen(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = ShieldPeach,
+                            color = c.accent,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
@@ -319,14 +322,148 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun DayStepperPillRow(
+    dayOffset: Int,
+    dateSubtitle: String,
+    onSelectDayOffset: (Int) -> Unit,
+) {
+    val c = ShieldTheme.colors
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.borderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("day_stepper_row"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val canGoPrev = dayOffset < UsageInterval.MAX_DAY_OFFSET
+            val canGoNext = dayOffset > 0
+
+            Surface(
+                onClick = { if (canGoPrev) onSelectDayOffset(dayOffset + 1) },
+                enabled = canGoPrev,
+                shape = CircleShape,
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.borderSubtle),
+                modifier = Modifier
+                    .size(32.dp)
+                    .testTag("day_prev_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = stringResource(R.string.cd_previous_day),
+                        tint = if (canGoPrev) c.textMain else c.textMuted.copy(alpha = 0.4f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = dateSubtitle,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = if (dayOffset == 0) c.accent else c.textMain,
+                    maxLines = 1,
+                )
+                if (dayOffset > 0) {
+                    Surface(
+                        onClick = { onSelectDayOffset(0) },
+                        shape = RoundedCornerShape(50),
+                        color = c.activePillBg,
+                        border = BorderStroke(1.dp, c.activePillBorder),
+                        modifier = Modifier.testTag("day_jump_today_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.interval_today),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = c.accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = { if (canGoNext) onSelectDayOffset(dayOffset - 1) },
+                enabled = canGoNext,
+                shape = CircleShape,
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.borderSubtle),
+                modifier = Modifier
+                    .size(32.dp)
+                    .testTag("day_next_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = stringResource(R.string.cd_next_day),
+                        tint = if (canGoNext) c.textMain else c.textMuted.copy(alpha = 0.4f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun formatPeriodLabel(interval: UsageInterval, dayOffset: Int): String =
+    when (interval) {
+        UsageInterval.TODAY -> when (dayOffset) {
+            0 -> stringResource(R.string.interval_today)
+            1 -> stringResource(R.string.day_yesterday)
+            2 -> stringResource(R.string.day_two_days_ago)
+            else -> formatShortDateForOffset(dayOffset)
+        }
+        UsageInterval.LAST_7_DAYS -> stringResource(R.string.interval_7_days)
+        UsageInterval.LAST_30_DAYS -> stringResource(R.string.interval_30_days)
+    }
+
+@Composable
+private fun formatDayFullLabel(dayOffset: Int): String {
+    val dateStr = formatShortDateForOffset(dayOffset)
+    return when (dayOffset) {
+        0 -> "${stringResource(R.string.interval_today)} · $dateStr"
+        1 -> "${stringResource(R.string.day_yesterday)} · $dateStr"
+        2 -> "${stringResource(R.string.day_two_days_ago)} · $dateStr"
+        else -> dateStr
+    }
+}
+
+private fun formatShortDateForOffset(dayOffset: Int): String {
+    val cal = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, -dayOffset.coerceIn(0, UsageInterval.MAX_DAY_OFFSET))
+    }
+    return SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(cal.timeInMillis))
+}
+
+@Composable
 private fun UsageAccessBannerCard(onOpenPermissions: () -> Unit) {
+    val c = ShieldTheme.colors
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("usage_access_banner"),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldPeach.copy(alpha = 0.45f)),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
     ) {
         Row(
             modifier = Modifier
@@ -338,7 +475,7 @@ private fun UsageAccessBannerCard(onOpenPermissions: () -> Unit) {
             Icon(
                 imageVector = Icons.Rounded.Security,
                 contentDescription = null,
-                tint = ShieldPeach,
+                tint = c.accent,
                 modifier = Modifier.size(22.dp),
             )
             Column(
@@ -348,24 +485,24 @@ private fun UsageAccessBannerCard(onOpenPermissions: () -> Unit) {
                 Text(
                     text = stringResource(R.string.usage_access_banner_title),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = ShieldText,
+                    color = c.textMain,
                 )
                 Text(
                     text = stringResource(R.string.usage_access_banner_body),
                     style = MaterialTheme.typography.bodySmall,
-                    color = ShieldMuted,
+                    color = c.textMuted,
                 )
             }
             Surface(
                 onClick = onOpenPermissions,
                 shape = RoundedCornerShape(50),
-                color = ShieldPeach,
+                color = c.accent,
                 modifier = Modifier.testTag("banner_configure_permissions_button"),
             ) {
                 Text(
                     text = stringResource(R.string.action_configure),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = ShieldOnPeach,
+                    color = c.onAccent,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
@@ -375,13 +512,14 @@ private fun UsageAccessBannerCard(onOpenPermissions: () -> Unit) {
 
 @Composable
 private fun VpnConflictNoticeCard(onDismiss: () -> Unit) {
+    val c = ShieldTheme.colors
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_conflict_notice_card"),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldBorder),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Row(
             modifier = Modifier
@@ -393,20 +531,20 @@ private fun VpnConflictNoticeCard(onDismiss: () -> Unit) {
             Icon(
                 imageVector = Icons.Rounded.Info,
                 contentDescription = null,
-                tint = ShieldPeach,
+                tint = c.accent,
                 modifier = Modifier.size(20.dp),
             )
             Text(
                 text = stringResource(R.string.vpn_single_slot_notice),
                 style = MaterialTheme.typography.bodySmall,
-                color = ShieldMuted,
+                color = c.textMuted,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("dismiss_vpn_conflict_notice_button"),
             ) {
-                Text(text = stringResource(R.string.action_got_it), color = ShieldPeach)
+                Text(text = stringResource(R.string.action_got_it), color = c.accent)
             }
         }
     }
@@ -417,13 +555,14 @@ private fun VpnErrorBannerCard(
     message: String,
     onDismiss: () -> Unit,
 ) {
+    val c = ShieldTheme.colors
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vpn_error_banner"),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldCoralBg),
-        border = BorderStroke(1.dp, ShieldCoral.copy(alpha = 0.65f)),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.dangerRowBg),
+        border = BorderStroke(1.dp, c.dangerBorder),
     ) {
         Row(
             modifier = Modifier
@@ -435,17 +574,17 @@ private fun VpnErrorBannerCard(
             Icon(
                 imageVector = Icons.Rounded.ErrorOutline,
                 contentDescription = null,
-                tint = ShieldCoral,
+                tint = c.danger,
                 modifier = Modifier.size(20.dp),
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = ShieldText,
+                color = c.textMain,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.action_dismiss), color = ShieldCoral)
+                Text(text = stringResource(R.string.action_dismiss), color = c.danger)
             }
         }
     }
@@ -461,6 +600,7 @@ private fun FirewallMasterCard(
     onToggleFirewall: (Boolean) -> Unit,
     onSelectBlockNetworkMode: (BlockNetworkMode) -> Unit,
 ) {
+    val c = ShieldTheme.colors
     val isActivelyProtecting = isActive && effectiveBlockedCount > 0 && isBlockingCurrentTransport
     val statusBadgeRes = when {
         isActive && effectiveBlockedCount == 0 -> R.string.firewall_status_idle
@@ -473,8 +613,8 @@ private fun FirewallMasterCard(
             .fillMaxWidth()
             .testTag("firewall_master_card"),
         shape = RoundedCornerShape(32.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldBorder),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Column(
             modifier = Modifier
@@ -494,10 +634,10 @@ private fun FirewallMasterCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (isActivelyProtecting) ShieldSageBg else ShieldElevated,
+                        color = if (isActivelyProtecting) c.okTint else c.bgElevated,
                         border = BorderStroke(
                             1.dp,
-                            if (isActivelyProtecting) ShieldSageBorder else ShieldBorder,
+                            if (isActivelyProtecting) c.okBorder else c.borderSubtle,
                         ),
                         modifier = Modifier
                             .padding(top = 2.dp)
@@ -511,7 +651,7 @@ private fun FirewallMasterCard(
                                     Icons.Rounded.GppMaybe
                                 },
                                 contentDescription = stringResource(R.string.cd_firewall_shield),
-                                tint = if (isActivelyProtecting) ShieldSage else ShieldPeach,
+                                tint = if (isActivelyProtecting) c.ok else c.accent,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -528,14 +668,14 @@ private fun FirewallMasterCard(
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
-                                color = ShieldText,
+                                color = c.textMain,
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (isActivelyProtecting) ShieldSageBg else ShieldElevated,
+                                color = if (isActivelyProtecting) c.okTint else c.bgElevated,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isActivelyProtecting) ShieldSageBorder else ShieldBorder,
+                                    if (isActivelyProtecting) c.okBorder else c.borderSubtle,
                                 ),
                             ) {
                                 Text(
@@ -544,7 +684,7 @@ private fun FirewallMasterCard(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = if (isActivelyProtecting) ShieldSage else ShieldMuted,
+                                    color = if (isActivelyProtecting) c.ok else c.textMuted,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                                 )
                             }
@@ -569,7 +709,7 @@ private fun FirewallMasterCard(
                                     stringResource(R.string.firewall_status_inactive_detail)
                             },
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = ShieldMuted,
+                            color = c.textMuted,
                         )
                     }
                 }
@@ -581,12 +721,12 @@ private fun FirewallMasterCard(
                     onCheckedChange = onToggleFirewall,
                     modifier = Modifier.testTag("firewall_master_switch"),
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ShieldOnSage,
-                        checkedTrackColor = ShieldSage,
-                        checkedBorderColor = ShieldSage,
-                        uncheckedThumbColor = ShieldMuted,
-                        uncheckedTrackColor = ShieldElevated,
-                        uncheckedBorderColor = ShieldSwitchOutline,
+                        checkedThumbColor = c.onOk,
+                        checkedTrackColor = c.ok,
+                        checkedBorderColor = c.ok,
+                        uncheckedThumbColor = c.textMuted,
+                        uncheckedTrackColor = c.bgElevated,
+                        uncheckedBorderColor = c.switchOutline,
                     ),
                 )
             }
@@ -616,7 +756,7 @@ private fun FirewallMasterCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                     ),
-                    color = ShieldMuted,
+                    color = c.textMuted,
                     modifier = Modifier.padding(start = 4.dp),
                 )
 
@@ -626,7 +766,7 @@ private fun FirewallMasterCard(
                     onSelectItem = onSelectBlockNetworkMode,
                     labelProvider = { stringResource(it.labelRes) },
                     itemTestTag = { "block_network_mode_${it.name.lowercase()}" },
-                    trackColor = ShieldBg,
+                    trackColor = c.bgApp,
                     itemHeight = 32.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -643,10 +783,11 @@ private fun InlineStatPill(
     value: String,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     Surface(
         shape = RoundedCornerShape(50),
-        color = ShieldElevated,
-        border = BorderStroke(1.dp, ShieldBorder),
+        color = c.bgElevated,
+        border = BorderStroke(1.dp, c.borderSubtle),
         modifier = modifier,
     ) {
         Row(
@@ -662,7 +803,7 @@ private fun InlineStatPill(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 ),
-                color = ShieldMuted,
+                color = c.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -674,7 +815,7 @@ private fun InlineStatPill(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                 ),
-                color = ShieldText,
+                color = c.textMain,
             )
         }
     }
@@ -685,13 +826,14 @@ private fun IntervalSelectorRow(
     selected: UsageInterval,
     onSelect: (UsageInterval) -> Unit,
 ) {
+    val c = ShieldTheme.colors
     CapsuleSegmentedControl(
         items = UsageInterval.entries,
         selectedItem = selected,
         onSelectItem = onSelect,
         labelProvider = { stringResource(it.labelRes) },
         itemTestTag = { "interval_button_${it.name.lowercase()}" },
-        trackColor = ShieldSurface,
+        trackColor = c.bgCard,
         itemHeight = 36.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -710,11 +852,12 @@ private fun <T> CapsuleSegmentedControl(
     itemHeight: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = trackColor,
-        border = BorderStroke(1.dp, ShieldBorder),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Row(
             modifier = Modifier
@@ -733,8 +876,8 @@ private fun <T> CapsuleSegmentedControl(
                         .clickable { onSelectItem(item) }
                         .testTag(itemTestTag(item)),
                     shape = RoundedCornerShape(50),
-                    color = if (isSelected) ShieldActivePillBg else Color.Transparent,
-                    border = if (isSelected) BorderStroke(1.dp, ShieldActivePillBorder) else null,
+                    color = if (isSelected) c.activePillBg else Color.Transparent,
+                    border = if (isSelected) BorderStroke(1.dp, c.activePillBorder) else null,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 6.dp),
@@ -745,7 +888,7 @@ private fun <T> CapsuleSegmentedControl(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = ShieldPeach,
+                                tint = c.accent,
                                 modifier = Modifier.size(14.dp),
                             )
                             Spacer(modifier = Modifier.width(5.dp))
@@ -756,7 +899,7 @@ private fun <T> CapsuleSegmentedControl(
                                 fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
-                            color = if (isSelected) ShieldPeach else ShieldMuted,
+                            color = if (isSelected) c.accent else c.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -776,11 +919,12 @@ private fun TrafficSummaryCard(
     accentTint: Color,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     OutlinedCard(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldBorder),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Column(
             modifier = Modifier
@@ -796,8 +940,8 @@ private fun TrafficSummaryCard(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(ShieldElevated)
-                        .border(1.dp, ShieldBorder, CircleShape),
+                        .background(c.bgElevated)
+                        .border(1.dp, c.borderSubtle, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -813,7 +957,7 @@ private fun TrafficSummaryCard(
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = ShieldMuted,
+                    color = c.textMuted,
                     maxLines = 1,
                 )
             }
@@ -824,7 +968,7 @@ private fun TrafficSummaryCard(
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
                 ),
-                color = ShieldText,
+                color = c.textMain,
                 maxLines = 1,
             )
 
@@ -851,10 +995,11 @@ private fun TrafficSummaryCard(
 
 @Composable
 private fun MetricChipBadge(text: String) {
+    val c = ShieldTheme.colors
     Surface(
         shape = RoundedCornerShape(50),
-        color = ShieldElevated,
-        border = BorderStroke(1.dp, ShieldBorder),
+        color = c.bgElevated,
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Text(
             text = text,
@@ -862,7 +1007,7 @@ private fun MetricChipBadge(text: String) {
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
-            color = ShieldSubtextPill,
+            color = c.subtextPill,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
         )
     }
@@ -874,11 +1019,14 @@ private fun DailyQuotaAndNetworkCard(
     dailyQuotaMb: Long,
     progress: Float,
     isBreached: Boolean,
+    periodLabel: String,
     networkRows: List<NetUsageRow>,
+    rebootTraffic: RebootTrafficTotals,
     hasNetworkPermission: Boolean,
     onEditQuotaClick: () -> Unit,
     onRequestNetworkPermissions: () -> Unit,
 ) {
+    val c = ShieldTheme.colors
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
         animationSpec = spring(stiffness = 280f),
@@ -892,9 +1040,9 @@ private fun DailyQuotaAndNetworkCard(
     }
 
     val progressColor = when {
-        isBreached -> ShieldCoral
-        progress >= 0.75f -> ShieldAmber
-        else -> ShieldSage
+        isBreached -> c.danger
+        progress >= 0.75f -> c.warn
+        else -> c.ok
     }
 
     val percentUsed = (progress * 100f).roundToInt().coerceIn(0, 100)
@@ -904,8 +1052,8 @@ private fun DailyQuotaAndNetworkCard(
             .fillMaxWidth()
             .testTag("daily_quota_card"),
         shape = RoundedCornerShape(30.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldBorder),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Column(
             modifier = Modifier
@@ -928,7 +1076,7 @@ private fun DailyQuotaAndNetworkCard(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = ShieldText,
+                        color = c.textMain,
                     )
                     Text(
                         text = statusText,
@@ -943,8 +1091,8 @@ private fun DailyQuotaAndNetworkCard(
                 Surface(
                     onClick = onEditQuotaClick,
                     shape = RoundedCornerShape(50),
-                    color = ShieldActivePillBg,
-                    border = BorderStroke(1.dp, ShieldActivePillBorder),
+                    color = c.activePillBg,
+                    border = BorderStroke(1.dp, c.activePillBorder),
                     modifier = Modifier
                         .height(32.dp)
                         .testTag("edit_quota_button"),
@@ -957,7 +1105,7 @@ private fun DailyQuotaAndNetworkCard(
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = stringResource(R.string.cd_quota_settings),
-                            tint = ShieldPeach,
+                            tint = c.accent,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
@@ -966,7 +1114,7 @@ private fun DailyQuotaAndNetworkCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = ShieldPeach,
+                            color = c.accent,
                         )
                     }
                 }
@@ -978,8 +1126,8 @@ private fun DailyQuotaAndNetworkCard(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(ShieldElevated)
-                        .border(1.dp, ShieldBorder, RoundedCornerShape(50))
+                        .background(c.bgElevated)
+                        .border(1.dp, c.borderSubtle, RoundedCornerShape(50))
                         .padding(1.dp),
                 ) {
                     Box(
@@ -1006,7 +1154,7 @@ private fun DailyQuotaAndNetworkCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = ShieldSubtextPill,
+                        color = c.subtextPill,
                     )
                     Text(
                         text = "$percentUsed%",
@@ -1019,7 +1167,7 @@ private fun DailyQuotaAndNetworkCard(
                 }
             }
 
-            HorizontalDivider(thickness = 1.dp, color = ShieldInnerDivider)
+            HorizontalDivider(thickness = 1.dp, color = c.dividerInner)
 
             Column(
                 modifier = Modifier
@@ -1027,20 +1175,41 @@ private fun DailyQuotaAndNetworkCard(
                     .testTag("network_breakdown_card"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.net_breakdown_title),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = ShieldText,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.net_breakdown_title),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = c.textMain,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = c.bgElevated,
+                        border = BorderStroke(1.dp, c.borderSubtle),
+                    ) {
+                        Text(
+                            text = periodLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = c.accent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
 
                 if (networkRows.isEmpty()) {
                     Text(
                         text = stringResource(R.string.net_breakdown_empty),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                        color = ShieldMuted,
+                        color = c.textMuted,
                     )
                 } else {
                     val maxBytes = networkRows.maxOf { it.totalBytes }.coerceAtLeast(1L)
@@ -1059,7 +1228,7 @@ private fun DailyQuotaAndNetworkCard(
                                     Icon(
                                         imageVector = if (isWifi) Icons.Rounded.Wifi else Icons.Rounded.SignalCellularAlt,
                                         contentDescription = null,
-                                        tint = if (isWifi) ShieldAmber else ShieldPeach,
+                                        tint = if (isWifi) c.warn else c.accent,
                                         modifier = Modifier.size(12.dp),
                                     )
                                     Text(
@@ -1068,7 +1237,7 @@ private fun DailyQuotaAndNetworkCard(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                         ),
-                                        color = ShieldSubtextPill,
+                                        color = c.subtextPill,
                                         maxLines = 1,
                                     )
                                 }
@@ -1078,7 +1247,7 @@ private fun DailyQuotaAndNetworkCard(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = ShieldText,
+                                    color = c.textMain,
                                 )
                             }
                             LinearProgressIndicator(
@@ -1087,8 +1256,8 @@ private fun DailyQuotaAndNetworkCard(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(50)),
-                                color = if (isWifi) ShieldAmber else ShieldPeach,
-                                trackColor = ShieldElevated,
+                                color = if (isWifi) c.warn else c.accent,
+                                trackColor = c.bgElevated,
                                 strokeCap = StrokeCap.Round,
                             )
                         }
@@ -1099,7 +1268,7 @@ private fun DailyQuotaAndNetworkCard(
                     Text(
                         text = stringResource(R.string.net_breakdown_permission_hint),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                        color = ShieldMuted,
+                        color = c.textMuted,
                     )
                     FilledTonalButton(onClick = onRequestNetworkPermissions) {
                         Text(text = stringResource(R.string.net_breakdown_permission_button))
@@ -1109,9 +1278,108 @@ private fun DailyQuotaAndNetworkCard(
                 Text(
                     text = stringResource(R.string.net_breakdown_note),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                    color = ShieldMuted,
+                    color = c.textMuted,
                 )
             }
+
+            if (rebootTraffic.supported) {
+                HorizontalDivider(thickness = 1.dp, color = c.dividerInner)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("since_reboot_totals_section"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            tint = c.info,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.reboot_totals_title),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = c.textMain,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RebootCounterPill(
+                            label = stringResource(R.string.reboot_mobile_combined),
+                            totalBytes = rebootTraffic.mobileTotalBytes,
+                            tint = c.info,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RebootCounterPill(
+                            label = stringResource(R.string.reboot_wifi_label),
+                            totalBytes = rebootTraffic.wifiTotalBytes,
+                            tint = c.warn,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.reboot_totals_note),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        color = c.textMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RebootCounterPill(
+    label: String,
+    totalBytes: Long,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val c = ShieldTheme.colors
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = c.bgElevated,
+        border = BorderStroke(1.dp, c.borderSubtle),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = ByteFormatters.formatBytes(totalBytes),
+                style = MetricMediumStyle.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                ),
+                color = c.textMain,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1121,11 +1389,12 @@ private fun AutoEnableBreachCard(
     autoBlockOnBreach: Boolean,
     onToggleAutoBlock: (Boolean) -> Unit,
 ) {
+    val c = ShieldTheme.colors
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldBorder),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Row(
             modifier = Modifier
@@ -1136,15 +1405,15 @@ private fun AutoEnableBreachCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = ShieldElevated,
-                border = BorderStroke(1.dp, ShieldBorder),
+                color = c.bgElevated,
+                border = BorderStroke(1.dp, c.borderSubtle),
                 modifier = Modifier.size(36.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.PowerSettingsNew,
                         contentDescription = null,
-                        tint = ShieldAmber,
+                        tint = c.warn,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -1160,12 +1429,12 @@ private fun AutoEnableBreachCard(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = ShieldText,
+                    color = c.textMain,
                 )
                 Text(
                     text = stringResource(R.string.quota_auto_block_desc),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                    color = ShieldMuted,
+                    color = c.textMuted,
                 )
             }
 
@@ -1174,12 +1443,12 @@ private fun AutoEnableBreachCard(
                 onCheckedChange = onToggleAutoBlock,
                 modifier = Modifier.testTag("auto_block_quota_switch"),
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = ShieldOnPeach,
-                    checkedTrackColor = ShieldPeach,
-                    checkedBorderColor = ShieldPeach,
-                    uncheckedThumbColor = ShieldMuted,
-                    uncheckedTrackColor = ShieldElevated,
-                    uncheckedBorderColor = ShieldSwitchOutline,
+                    checkedThumbColor = c.onAccent,
+                    checkedTrackColor = c.accent,
+                    checkedBorderColor = c.accent,
+                    uncheckedThumbColor = c.textMuted,
+                    uncheckedTrackColor = c.bgElevated,
+                    uncheckedBorderColor = c.switchOutline,
                 ),
             )
         }
@@ -1188,11 +1457,12 @@ private fun AutoEnableBreachCard(
 
 @Composable
 private fun EmptyUsageCard() {
+    val c = ShieldTheme.colors
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-        border = BorderStroke(1.dp, ShieldBorder),
+        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+        border = BorderStroke(1.dp, c.borderSubtle),
     ) {
         Column(
             modifier = Modifier
@@ -1204,18 +1474,18 @@ private fun EmptyUsageCard() {
             Icon(
                 imageVector = Icons.Rounded.DataUsage,
                 contentDescription = null,
-                tint = ShieldMuted,
+                tint = c.textMuted,
                 modifier = Modifier.size(30.dp),
             )
             Text(
                 text = stringResource(R.string.empty_usage_title),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = ShieldText,
+                color = c.textMain,
             )
             Text(
                 text = stringResource(R.string.empty_usage_body),
                 style = MaterialTheme.typography.bodySmall,
-                color = ShieldMuted,
+                color = c.textMuted,
             )
         }
     }
@@ -1228,6 +1498,7 @@ private fun DailyQuotaEditDialog(
     onDismiss: () -> Unit,
     onSave: (Long) -> Unit,
 ) {
+    val c = ShieldTheme.colors
     var inputText by remember(currentQuotaMb) { mutableStateOf(currentQuotaMb.toString()) }
     val parsedValue = inputText.toLongOrNull()
     val isValid = parsedValue != null && parsedValue in 10L..102_400L
@@ -1238,8 +1509,8 @@ private fun DailyQuotaEditDialog(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(34.dp),
-            color = ShieldSurface,
-            border = BorderStroke(1.dp, ShieldBorder),
+            color = c.bgModal,
+            border = BorderStroke(1.dp, c.borderSubtle),
             shadowElevation = 24.dp,
         ) {
             Column(
@@ -1260,26 +1531,26 @@ private fun DailyQuotaEditDialog(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            color = ShieldText,
+                            color = c.textMain,
                         )
                         Text(
                             text = stringResource(R.string.quota_dialog_hint),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = ShieldMuted,
+                            color = c.textMuted,
                         )
                     }
                     Surface(
                         onClick = onDismiss,
                         shape = CircleShape,
-                        color = ShieldElevated,
-                        border = BorderStroke(1.dp, ShieldBorder),
+                        color = c.bgElevated,
+                        border = BorderStroke(1.dp, c.borderSubtle),
                         modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.action_cancel),
-                                tint = ShieldMuted,
+                                tint = c.textMuted,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -1289,8 +1560,8 @@ private fun DailyQuotaEditDialog(
                 // Live Slider Readout Pill
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = ShieldBg,
-                    border = BorderStroke(1.dp, ShieldBorder),
+                    color = c.bgApp,
+                    border = BorderStroke(1.dp, c.borderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -1303,7 +1574,7 @@ private fun DailyQuotaEditDialog(
                         Text(
                             text = stringResource(R.string.quota_card_title),
                             style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
-                            color = ShieldMuted,
+                            color = c.textMuted,
                         )
                         Text(
                             text = parsedValue?.let(ByteFormatters::formatMb) ?: "--",
@@ -1311,7 +1582,7 @@ private fun DailyQuotaEditDialog(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             ),
-                            color = ShieldPeach,
+                            color = c.accent,
                         )
                     }
                 }
@@ -1324,9 +1595,9 @@ private fun DailyQuotaEditDialog(
                     },
                     valueRange = 256f..15_360f,
                     colors = SliderDefaults.colors(
-                        thumbColor = ShieldPeach,
-                        activeTrackColor = ShieldPeach,
-                        inactiveTrackColor = ShieldElevated,
+                        thumbColor = c.accent,
+                        activeTrackColor = c.accent,
+                        inactiveTrackColor = c.bgElevated,
                     ),
                 )
 
@@ -1343,10 +1614,10 @@ private fun DailyQuotaEditDialog(
                                 .clickable { inputText = presetMb.toString() }
                                 .testTag("quota_preset_$presetMb"),
                             shape = RoundedCornerShape(50),
-                            color = if (selected) ShieldActivePillBg else ShieldElevated,
+                            color = if (selected) c.activePillBg else c.bgElevated,
                             border = BorderStroke(
                                 1.dp,
-                                if (selected) ShieldActivePillBorder else ShieldBorder,
+                                if (selected) c.activePillBorder else c.borderSubtle,
                             ),
                         ) {
                             Box(
@@ -1359,7 +1630,7 @@ private fun DailyQuotaEditDialog(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = if (selected) ShieldPeach else ShieldSubtextPill,
+                                    color = if (selected) c.accent else c.subtextPill,
                                     maxLines = 1,
                                 )
                             }
@@ -1380,10 +1651,10 @@ private fun DailyQuotaEditDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = inputText.isNotEmpty() && !isValid,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ShieldPeach,
-                        unfocusedBorderColor = ShieldBorder,
-                        focusedTextColor = ShieldText,
-                        unfocusedTextColor = ShieldText,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.borderSubtle,
+                        focusedTextColor = c.textMain,
+                        unfocusedTextColor = c.textMain,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1398,7 +1669,7 @@ private fun DailyQuotaEditDialog(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = stringResource(R.string.action_cancel),
-                            color = ShieldMuted,
+                            color = c.textMuted,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -1408,8 +1679,8 @@ private fun DailyQuotaEditDialog(
                         enabled = isValid,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ShieldPeach,
-                            contentColor = ShieldOnPeach,
+                            containerColor = c.accent,
+                            contentColor = c.onAccent,
                         ),
                         modifier = Modifier.testTag("quota_dialog_save_button"),
                     ) {

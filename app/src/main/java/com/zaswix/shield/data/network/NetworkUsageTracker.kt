@@ -4,16 +4,35 @@ import android.app.usage.NetworkStatsManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.TrafficStats
+import android.os.SystemClock
 import com.zaswix.shield.data.stats.NetworkStatsRepository
 import java.util.Calendar
 
+/** Live since-boot kernel byte counters from [TrafficStats] (Mobile combines 4G + 5G). */
+data class RebootTrafficTotals(
+    val mobileRxBytes: Long = 0L,
+    val mobileTxBytes: Long = 0L,
+    val wifiRxBytes: Long = 0L,
+    val wifiTxBytes: Long = 0L,
+    val supported: Boolean = false,
+) {
+    val mobileTotalBytes: Long
+        get() = mobileRxBytes + mobileTxBytes
+
+    val wifiTotalBytes: Long
+        get() = wifiRxBytes + wifiTxBytes
+}
+
 /** Read-only source of live kernel counters and historical NetworkStatsManager fallback. */
 internal interface TrafficCounterSource {
+    fun elapsedRealtimeMs(): Long
     fun readLiveBytes(kind: NetKind): Pair<Long, Long>?
     fun readHistoricalBytes(app: Context, kind: NetKind, startMs: Long, endMs: Long): Pair<Long, Long>
 }
 
 internal object SystemTrafficCounterSource : TrafficCounterSource {
+    override fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
+
     override fun readLiveBytes(kind: NetKind): Pair<Long, Long>? {
         val mobileRx = TrafficStats.getMobileRxBytes()
         val mobileTx = TrafficStats.getMobileTxBytes()
@@ -136,6 +155,21 @@ object NetworkUsageTracker {
         )
     }
 
+    /** Total Mobile (4G + 5G combined) and Wi-Fi traffic since the device last rebooted. */
+    fun readSinceRebootTotals(): RebootTrafficTotals = readSinceRebootTotals(SystemTrafficCounterSource)
+
+    internal fun readSinceRebootTotals(counterSource: TrafficCounterSource): RebootTrafficTotals {
+        val mobile = counterSource.readLiveBytes(NetKind.MOBILE)
+        val wifi = counterSource.readLiveBytes(NetKind.WIFI)
+        return RebootTrafficTotals(
+            mobileRxBytes = mobile?.first?.coerceAtLeast(0L) ?: 0L,
+            mobileTxBytes = mobile?.second?.coerceAtLeast(0L) ?: 0L,
+            wifiRxBytes = wifi?.first?.coerceAtLeast(0L) ?: 0L,
+            wifiTxBytes = wifi?.second?.coerceAtLeast(0L) ?: 0L,
+            supported = mobile != null || wifi != null,
+        )
+    }
+
     internal fun usageByLabel(
         app: Context,
         store: NetworkSessionStore,
@@ -179,6 +213,7 @@ object NetworkUsageTracker {
         counterSource: TrafficCounterSource,
     ): NetworkSessionStore.OpenSession {
         val live = counterSource.readLiveBytes(kind)
+        val curElapsed = counterSource.elapsedRealtimeMs()
         return if (live != null) {
             NetworkSessionStore.OpenSession(
                 startMs = now,
@@ -189,6 +224,7 @@ object NetworkUsageTracker {
                 accRx = 0L,
                 accTx = 0L,
                 usesTrafficStats = true,
+                lastElapsedMs = curElapsed,
             )
         } else {
             NetworkSessionStore.OpenSession(
@@ -196,6 +232,7 @@ object NetworkUsageTracker {
                 kind = kind,
                 name = name,
                 usesTrafficStats = false,
+                lastElapsedMs = curElapsed,
             )
         }
     }
@@ -207,6 +244,7 @@ object NetworkUsageTracker {
         counterSource: TrafficCounterSource,
     ): NetworkSessionStore.OpenSession {
         val live = counterSource.readLiveBytes(open.kind) ?: return open
+        val curElapsed = counterSource.elapsedRealtimeMs()
         if (!open.usesTrafficStats) {
             // Upgraded from legacy OpenSession without baseline: preserve historical portion cleanly.
             val (histRx, histTx) = counterSource.readHistoricalBytes(app, open.kind, open.startMs, now)
@@ -216,15 +254,18 @@ object NetworkUsageTracker {
                 accRx = open.accRx + histRx.coerceAtLeast(0L),
                 accTx = open.accTx + histTx.coerceAtLeast(0L),
                 usesTrafficStats = true,
+                lastElapsedMs = curElapsed,
             )
         }
-        val deltaRx = deltaSinceBaseline(open.baseRx, live.first)
-        val deltaTx = deltaSinceBaseline(open.baseTx, live.second)
+        val rebooted = didRebootSince(open, curElapsed)
+        val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
+        val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
         return open.copy(
             baseRx = live.first,
             baseTx = live.second,
             accRx = open.accRx + deltaRx,
             accTx = open.accTx + deltaTx,
+            lastElapsedMs = curElapsed,
         )
     }
 
@@ -236,6 +277,7 @@ object NetworkUsageTracker {
         counterSource: TrafficCounterSource,
     ): NetworkSessionStore.OpenSession {
         val live = counterSource.readLiveBytes(open.kind)
+        val curElapsed = counterSource.elapsedRealtimeMs()
         val todayMidnight = startOfLocalDay(now)
         if (open.startMs >= todayMidnight) {
             return flushOpenDelta(app, open, now, counterSource)
@@ -243,8 +285,9 @@ object NetworkUsageTracker {
 
         // Split pre-midnight flushed bytes into a closed session so Today's 4G/5G stays clean.
         if (open.usesTrafficStats && live != null) {
-            val deltaRx = deltaSinceBaseline(open.baseRx, live.first)
-            val deltaTx = deltaSinceBaseline(open.baseTx, live.second)
+            val rebooted = didRebootSince(open, curElapsed)
+            val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
+            val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
             if (open.accRx > 0L || open.accTx > 0L) {
                 appendClosedSession(
                     store = store,
@@ -268,6 +311,7 @@ object NetworkUsageTracker {
                 accRx = deltaRx,
                 accTx = deltaTx,
                 usesTrafficStats = true,
+                lastElapsedMs = curElapsed,
             )
         }
 
@@ -301,8 +345,10 @@ object NetworkUsageTracker {
         val totalRxTx = if (open.usesTrafficStats) {
             val live = counterSource.readLiveBytes(open.kind)
             if (live != null) {
-                val deltaRx = deltaSinceBaseline(open.baseRx, live.first)
-                val deltaTx = deltaSinceBaseline(open.baseTx, live.second)
+                val curElapsed = counterSource.elapsedRealtimeMs()
+                val rebooted = didRebootSince(open, curElapsed)
+                val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
+                val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
                 (open.accRx + deltaRx) to (open.accTx + deltaTx)
             } else {
                 open.accRx to open.accTx
@@ -357,13 +403,23 @@ object NetworkUsageTracker {
         store.writeSessions(updated)
     }
 
-    private fun deltaSinceBaseline(baseline: Long, current: Long): Long {
+    private fun didRebootSince(
+        open: NetworkSessionStore.OpenSession,
+        curElapsedMs: Long,
+    ): Boolean = open.lastElapsedMs >= 0L && curElapsedMs >= 0L && curElapsedMs < open.lastElapsedMs
+
+    private fun deltaSinceBaseline(
+        baseline: Long,
+        current: Long,
+        rebootDetected: Boolean,
+    ): Long {
         if (current < 0L) return 0L
-        return if (baseline >= 0L && current >= baseline) {
-            current - baseline
-        } else {
-            // Device rebooted cleanly/uncleanly while session remained open -> counters restarted at 0.
-            current
+        return when {
+            baseline >= 0L && current >= baseline -> current - baseline
+            // Verified reboot via monotonic SystemClock.elapsedRealtime reset -> counters started from 0.
+            rebootDetected -> current
+            // Non-reboot counter dip (e.g. dual-SIM/VoLTE interface swap): never inject cumulative since-boot bytes.
+            else -> 0L
         }
     }
 

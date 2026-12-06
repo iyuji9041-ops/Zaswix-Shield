@@ -1,109 +1,452 @@
 package com.zaswix.shield.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
-// Prototype Warm Espresso & Peach Material 3 Pill UI Palette (Zero Neon)
-val ShieldBg = Color(0xFF130F0E)
-val ShieldSurface = Color(0xFF1E1816)
-val ShieldSurfaceHover = Color(0xFF241D1A)
-val ShieldElevated = Color(0xFF29211E)
-val ShieldDock = Color(0xF5261E1C) // 96% alpha rgba(38, 30, 28, 0.96)
-val ShieldDockBorder = Color(0xFF3C302C)
-val ShieldBorder = Color(0xFF382D2A)
-val ShieldHeaderDivider = Color(0xFF221B19)
-val ShieldInnerDivider = Color(0xFF2D2421)
+enum class ThemeGroup(val title: String) {
+    DARK("Dark Themes"),
+    GLASS_NEUMORPHIC("Glass & Neumorphic"),
+    DAYLIGHT("Daylight Themes"),
+}
 
-val ShieldActivePillBg = Color(0xFF3A2B26)
-val ShieldActivePillBorder = Color(0xFF5B443D)
+@Immutable
+data class ShieldColors(
+    val bgApp: Color,
+    val bgCard: Color,
+    val bgElevated: Color,
+    val bgModal: Color,
+    val bgDock: Color,
+    val dockBorder: Color,
+    val borderSubtle: Color,
+    val borderStrong: Color,
+    val dividerInner: Color,
+    val surfaceHover: Color,
+    val activePillBg: Color,
+    val activePillBorder: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val accentTint: Color,
+    val ok: Color,
+    val okTint: Color,
+    val okBorder: Color,
+    val onOk: Color,
+    val info: Color,
+    val infoTint: Color,
+    val warn: Color,
+    val warnTint: Color,
+    val danger: Color,
+    val dangerTint: Color,
+    val dangerRowBg: Color,
+    val dangerBorder: Color,
+    val textMain: Color,
+    val textMuted: Color,
+    val subtextPill: Color,
+    val switchOutline: Color,
+    val isDark: Boolean,
+)
 
-val ShieldPeach = Color(0xFFF2B89D)
-val ShieldOnPeach = Color(0xFF2B1710)
-val ShieldAmber = Color(0xFFE5A96C)
+@Immutable
+data class ShieldThemePreset(
+    val id: String,
+    val name: String,
+    val badge: String,
+    val group: ThemeGroup,
+    val swatchBg: Color,
+    val swatchAccent: Color,
+    val colors: ShieldColors,
+)
 
-val ShieldSage = Color(0xFF7CC488)
-val ShieldSageBg = Color(0xFF1C2B20)
-val ShieldSageBorder = Color(0xFF2F4736)
-val ShieldOnSage = Color(0xFF132618)
+private fun buildShieldColors(
+    bgApp: Color,
+    bgCard: Color,
+    bgElevated: Color,
+    bgDock: Color,
+    borderSubtle: Color,
+    borderStrong: Color,
+    accent: Color,
+    onAccent: Color,
+    ok: Color,
+    info: Color,
+    warn: Color,
+    danger: Color,
+    textMain: Color,
+    textMuted: Color,
+    isDark: Boolean,
+): ShieldColors {
+    val tintAlpha = if (isDark) 0.14f else 0.12f
+    val accentTint = accent.copy(alpha = tintAlpha)
+    val okTint = ok.copy(alpha = tintAlpha)
+    val infoTint = info.copy(alpha = tintAlpha)
+    val warnTint = warn.copy(alpha = tintAlpha)
+    val dangerTint = danger.copy(alpha = tintAlpha)
 
-val ShieldCoral = Color(0xFFE07A7A)
-val ShieldCoralBg = Color(0xFF331E1E)
-val ShieldCoralRowBg = Color(0xFF231918)
-val ShieldCoralBorder = Color(0xFF543131)
+    val solidCard = bgCard.compositeOver(bgApp)
+    val solidElevated = bgElevated.compositeOver(bgApp)
+    val bgModal = if (bgCard.alpha < 0.9f) solidElevated else solidCard
 
-val ShieldText = Color(0xFFF5ECE9)
-val ShieldSubtextPill = Color(0xFFD6C7C2)
-val ShieldMuted = Color(0xFFA89892)
-val ShieldSwitchOutline = Color(0xFF766661)
+    return ShieldColors(
+        bgApp = bgApp,
+        bgCard = bgCard,
+        bgElevated = bgElevated,
+        bgModal = bgModal,
+        bgDock = bgDock,
+        dockBorder = borderStrong,
+        borderSubtle = borderSubtle,
+        borderStrong = borderStrong,
+        dividerInner = borderSubtle.copy(alpha = (borderSubtle.alpha * 0.72f).coerceAtLeast(0.08f)),
+        surfaceHover = textMain.copy(alpha = if (isDark) 0.06f else 0.04f).compositeOver(solidCard),
+        activePillBg = accentTint.compositeOver(solidElevated),
+        activePillBorder = accent.copy(alpha = if (isDark) 0.42f else 0.38f),
+        accent = accent,
+        onAccent = onAccent,
+        accentTint = accentTint,
+        ok = ok,
+        okTint = okTint,
+        okBorder = ok.copy(alpha = if (isDark) 0.36f else 0.34f),
+        onOk = if (isDark) bgApp else Color.White,
+        info = info,
+        infoTint = infoTint,
+        warn = warn,
+        warnTint = warnTint,
+        danger = danger,
+        dangerTint = dangerTint,
+        dangerRowBg = danger.copy(alpha = if (isDark) 0.08f else 0.06f).compositeOver(solidCard),
+        dangerBorder = danger.copy(alpha = if (isDark) 0.38f else 0.34f),
+        textMain = textMain,
+        textMuted = textMuted,
+        subtextPill = textMain.copy(alpha = 0.84f).compositeOver(solidElevated),
+        switchOutline = textMuted.copy(alpha = if (isDark) 0.75f else 0.65f),
+        isDark = isDark,
+    )
+}
 
-// Material 3 Dark Role Mapping
-val SlatePrimaryDark = ShieldPeach
-val SlateOnPrimaryDark = ShieldOnPeach
-val SlatePrimaryContainerDark = ShieldActivePillBg
-val SlateOnPrimaryContainerDark = ShieldPeach
+val WarmEspressoTheme = ShieldThemePreset(
+    id = "warm-espresso",
+    name = "Warm Espresso",
+    badge = "Dark",
+    group = ThemeGroup.DARK,
+    swatchBg = Color(0xFF14100F),
+    swatchAccent = Color(0xFFF2B89D),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF14100F),
+        bgCard = Color(0xFF211A18),
+        bgElevated = Color(0xFF2B221F),
+        bgDock = Color(0xF0261E1C),
+        borderSubtle = Color(0xFF382D2A),
+        borderStrong = Color(0xFF4B3D38),
+        accent = Color(0xFFF2B89D),
+        onAccent = Color(0xFF2A1610),
+        ok = Color(0xFF7CC488),
+        info = Color(0xFF7AB8F5),
+        warn = Color(0xFFE5A96C),
+        danger = Color(0xFFE07A7A),
+        textMain = Color(0xFFF5ECE9),
+        textMuted = Color(0xFFA89892),
+        isDark = true,
+    ),
+)
 
-val SlateSecondaryDark = ShieldSubtextPill
-val SlateOnSecondaryDark = ShieldOnPeach
-val SlateSecondaryContainerDark = ShieldElevated
-val SlateOnSecondaryContainerDark = ShieldText
+val AmoledPitchTheme = ShieldThemePreset(
+    id = "amoled-pitch",
+    name = "AMOLED Pitch",
+    badge = "Dark",
+    group = ThemeGroup.DARK,
+    swatchBg = Color(0xFF000000),
+    swatchAccent = Color(0xFFD0BCFF),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF000000),
+        bgCard = Color(0xFF121215),
+        bgElevated = Color(0xFF1C1C21),
+        bgDock = Color(0xF218181E),
+        borderSubtle = Color(0xFF26262E),
+        borderStrong = Color(0xFF383844),
+        accent = Color(0xFFD0BCFF),
+        onAccent = Color(0xFF1F1638),
+        ok = Color(0xFF81C784),
+        info = Color(0xFF64B5F6),
+        warn = Color(0xFFE6B87A),
+        danger = Color(0xFFE57373),
+        textMain = Color(0xFFF3F3F7),
+        textMuted = Color(0xFF9696A4),
+        isDark = true,
+    ),
+)
 
-val SlateTertiaryDark = ShieldAmber
-val SlateOnTertiaryDark = ShieldOnPeach
-val SlateTertiaryContainerDark = ShieldSageBg
-val SlateOnTertiaryContainerDark = ShieldSage
+val MidnightSlateTheme = ShieldThemePreset(
+    id = "midnight-slate",
+    name = "Midnight Slate",
+    badge = "Dark",
+    group = ThemeGroup.DARK,
+    swatchBg = Color(0xFF0E131A),
+    swatchAccent = Color(0xFF9ECAFF),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF0E131A),
+        bgCard = Color(0xFF18202B),
+        bgElevated = Color(0xFF222D3C),
+        bgDock = Color(0xF01C2633),
+        borderSubtle = Color(0xFF2D3B4E),
+        borderStrong = Color(0xFF3D4F68),
+        accent = Color(0xFF9ECAFF),
+        onAccent = Color(0xFF0F223A),
+        ok = Color(0xFF76D2A3),
+        info = Color(0xFF9ECAFF),
+        warn = Color(0xFFF4B886),
+        danger = Color(0xFFE88383),
+        textMain = Color(0xFFEDF3FA),
+        textMuted = Color(0xFF93A3B8),
+        isDark = true,
+    ),
+)
 
-val SlateErrorDark = ShieldCoral
-val SlateOnErrorDark = ShieldOnPeach
-val SlateErrorContainerDark = ShieldCoralBg
-val SlateOnErrorContainerDark = ShieldCoral
+val ForestMossTheme = ShieldThemePreset(
+    id = "forest-moss",
+    name = "Forest Moss",
+    badge = "Dark",
+    group = ThemeGroup.DARK,
+    swatchBg = Color(0xFF0F1512),
+    swatchAccent = Color(0xFF9CD6A4),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF0F1512),
+        bgCard = Color(0xFF19221D),
+        bgElevated = Color(0xFF232F28),
+        bgDock = Color(0xF01E2923),
+        borderSubtle = Color(0xFF2E3E35),
+        borderStrong = Color(0xFF3E5347),
+        accent = Color(0xFF9CD6A4),
+        onAccent = Color(0xFF112917),
+        ok = Color(0xFFB8E0B6),
+        info = Color(0xFF8EC5D6),
+        warn = Color(0xFFE6C18A),
+        danger = Color(0xFFE38484),
+        textMain = Color(0xFFEDF5F0),
+        textMuted = Color(0xFF94A69B),
+        isDark = true,
+    ),
+)
 
-val SlateBackgroundDark = ShieldBg
-val SlateOnBackgroundDark = ShieldText
-val SlateSurfaceDark = ShieldBg
-val SlateOnSurfaceDark = ShieldText
-val SlateSurfaceVariantDark = ShieldElevated
-val SlateOnSurfaceVariantDark = ShieldMuted
-val SlateOutlineDark = ShieldSwitchOutline
-val SlateOutlineVariantDark = ShieldBorder
+val NordicFrostTheme = ShieldThemePreset(
+    id = "nordic-frost",
+    name = "Nordic Frost",
+    badge = "Dark",
+    group = ThemeGroup.DARK,
+    swatchBg = Color(0xFF13161C),
+    swatchAccent = Color(0xFFA5C8FF),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF13161C),
+        bgCard = Color(0xFF1D222B),
+        bgElevated = Color(0xFF272E3A),
+        bgDock = Color(0xF0222832),
+        borderSubtle = Color(0xFF343D4D),
+        borderStrong = Color(0xFF455166),
+        accent = Color(0xFFA5C8FF),
+        onAccent = Color(0xFF12223B),
+        ok = Color(0xFF8BD3C7),
+        info = Color(0xFFA5C8FF),
+        warn = Color(0xFFE5B59B),
+        danger = Color(0xFFE58888),
+        textMain = Color(0xFFF0F4FA),
+        textMuted = Color(0xFF96A0B2),
+        isDark = true,
+    ),
+)
 
-// Tonal Surface Elevation Ladder (Dark)
-val SurfaceContainerLowestDark = ShieldBg
-val SurfaceContainerLowDark = ShieldSurface
-val SurfaceContainerDark = ShieldElevated
-val SurfaceContainerHighDark = ShieldElevated
-val SurfaceContainerHighestDark = ShieldActivePillBg
+val RoyalPlumTheme = ShieldThemePreset(
+    id = "royal-plum",
+    name = "Royal Plum",
+    badge = "Dark",
+    group = ThemeGroup.DARK,
+    swatchBg = Color(0xFF17111A),
+    swatchAccent = Color(0xFFDFB8F2),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF17111A),
+        bgCard = Color(0xFF231B28),
+        bgElevated = Color(0xFF2F2436),
+        bgDock = Color(0xF02A2030),
+        borderSubtle = Color(0xFF3E3047),
+        borderStrong = Color(0xFF52405E),
+        accent = Color(0xFFDFB8F2),
+        onAccent = Color(0xFF2B1438),
+        ok = Color(0xFF84C99B),
+        info = Color(0xFF9DC0F5),
+        warn = Color(0xFFF2B8A2),
+        danger = Color(0xFFE6858E),
+        textMain = Color(0xFFF6EFFA),
+        textMuted = Color(0xFFA696B0),
+        isDark = true,
+    ),
+)
 
-// Warm Light Fallback
-val SlatePrimaryLight = Color(0xFF8C4A2F)
-val SlateOnPrimaryLight = Color(0xFFFFFFFF)
-val SlatePrimaryContainerLight = Color(0xFFFFDBC9)
-val SlateOnPrimaryContainerLight = Color(0xFF331204)
+val FrostedGlassTheme = ShieldThemePreset(
+    id = "frosted-glass",
+    name = "Frosted Glass",
+    badge = "Glass",
+    group = ThemeGroup.GLASS_NEUMORPHIC,
+    swatchBg = Color(0xFF0C0F14),
+    swatchAccent = Color(0xFFCBD5E1),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF0C0F14),
+        bgCard = Color(0x0FFFFFFF),
+        bgElevated = Color(0x17FFFFFF),
+        bgDock = Color(0xC7181D26),
+        borderSubtle = Color(0x1FFFFFFF),
+        borderStrong = Color(0x38FFFFFF),
+        accent = Color(0xFFCBD5E1),
+        onAccent = Color(0xFF0F172A),
+        ok = Color(0xFF86EFAC),
+        info = Color(0xFF93C5FD),
+        warn = Color(0xFFFCD34D),
+        danger = Color(0xFFFCA5A5),
+        textMain = Color(0xFFF8FAFC),
+        textMuted = Color(0xFF94A3B8),
+        isDark = true,
+    ),
+)
 
-val SlateSecondaryLight = Color(0xFF6F594F)
-val SlateOnSecondaryLight = Color(0xFFFFFFFF)
-val SlateSecondaryContainerLight = Color(0xFFF9DCD0)
-val SlateOnSecondaryContainerLight = Color(0xFF271710)
+val NeumorphDarkTheme = ShieldThemePreset(
+    id = "neumorph-dark",
+    name = "Neumorph Dark",
+    badge = "Neumorph",
+    group = ThemeGroup.GLASS_NEUMORPHIC,
+    swatchBg = Color(0xFF1A1D24),
+    swatchAccent = Color(0xFFB8C7E0),
+    colors = buildShieldColors(
+        bgApp = Color(0xFF1A1D24),
+        bgCard = Color(0xFF1A1D24),
+        bgElevated = Color(0xFF1E222A),
+        bgDock = Color(0xF51A1D24),
+        borderSubtle = Color(0x0AFFFFFF),
+        borderStrong = Color(0x14FFFFFF),
+        accent = Color(0xFFB8C7E0),
+        onAccent = Color(0xFF141923),
+        ok = Color(0xFF84C99B),
+        info = Color(0xFF8AB4E8),
+        warn = Color(0xFFE5B47A),
+        danger = Color(0xFFE08282),
+        textMain = Color(0xFFEDF1F7),
+        textMuted = Color(0xFF8E97A8),
+        isDark = true,
+    ),
+)
 
-val SlateTertiaryLight = Color(0xFF356840)
-val SlateOnTertiaryLight = Color(0xFFFFFFFF)
-val SlateTertiaryContainerLight = Color(0xFFB7F0BF)
-val SlateOnTertiaryContainerLight = Color(0xFF002109)
+val NeumorphLightTheme = ShieldThemePreset(
+    id = "neumorph-light",
+    name = "Neumorph Light",
+    badge = "Neumorph",
+    group = ThemeGroup.GLASS_NEUMORPHIC,
+    swatchBg = Color(0xFFE6E9EF),
+    swatchAccent = Color(0xFF3B5998),
+    colors = buildShieldColors(
+        bgApp = Color(0xFFE6E9EF),
+        bgCard = Color(0xFFE6E9EF),
+        bgElevated = Color(0xFFE6E9EF),
+        bgDock = Color(0xF5E6E9EF),
+        borderSubtle = Color(0x8CFFFFFF),
+        borderStrong = Color(0x73A3B1C6),
+        accent = Color(0xFF3B5998),
+        onAccent = Color(0xFFFFFFFF),
+        ok = Color(0xFF2A7A4B),
+        info = Color(0xFF2F659E),
+        warn = Color(0xFF9C5E1A),
+        danger = Color(0xFFB53838),
+        textMain = Color(0xFF1E2533),
+        textMuted = Color(0xFF5E6A80),
+        isDark = false,
+    ),
+)
 
-val SlateErrorLight = Color(0xFFB33838)
-val SlateOnErrorLight = Color(0xFFFFFFFF)
-val SlateErrorContainerLight = Color(0xFFFFDAD9)
-val SlateOnErrorContainerLight = Color(0xFF410004)
+val WarmIvoryTheme = ShieldThemePreset(
+    id = "warm-ivory",
+    name = "Warm Ivory",
+    badge = "Light",
+    group = ThemeGroup.DAYLIGHT,
+    swatchBg = Color(0xFFFAF6F2),
+    swatchAccent = Color(0xFF8C4A32),
+    colors = buildShieldColors(
+        bgApp = Color(0xFFFAF6F2),
+        bgCard = Color(0xFFEFE8E1),
+        bgElevated = Color(0xFFE5DDD4),
+        bgDock = Color(0xF2EFE8E1),
+        borderSubtle = Color(0xFFD8CEC3),
+        borderStrong = Color(0xFFC5B8AA),
+        accent = Color(0xFF8C4A32),
+        onAccent = Color(0xFFFFFFFF),
+        ok = Color(0xFF2E6F40),
+        info = Color(0xFF2B5B84),
+        warn = Color(0xFF9A5B1A),
+        danger = Color(0xFFB33A3A),
+        textMain = Color(0xFF241B17),
+        textMuted = Color(0xFF6B5D55),
+        isDark = false,
+    ),
+)
 
-val SlateBackgroundLight = Color(0xFFFCF8F6)
-val SlateOnBackgroundLight = Color(0xFF201A18)
-val SlateSurfaceLight = Color(0xFFFCF8F6)
-val SlateOnSurfaceLight = Color(0xFF201A18)
-val SlateSurfaceVariantLight = Color(0xFFF0DFD8)
-val SlateOnSurfaceVariantLight = Color(0xFF52443E)
-val SlateOutlineLight = Color(0xFF84746D)
-val SlateOutlineVariantLight = Color(0xFFD7C3BC)
+val CrispPorcelainTheme = ShieldThemePreset(
+    id = "crisp-porcelain",
+    name = "Crisp Porcelain",
+    badge = "Light",
+    group = ThemeGroup.DAYLIGHT,
+    swatchBg = Color(0xFFF4F6F9),
+    swatchAccent = Color(0xFF1E56A0),
+    colors = buildShieldColors(
+        bgApp = Color(0xFFF4F6F9),
+        bgCard = Color(0xFFFFFFFF),
+        bgElevated = Color(0xFFEEF2F6),
+        bgDock = Color(0xF2FFFFFF),
+        borderSubtle = Color(0xFFE2E8F0),
+        borderStrong = Color(0xFFCBD5E1),
+        accent = Color(0xFF1E56A0),
+        onAccent = Color(0xFFFFFFFF),
+        ok = Color(0xFF1B7A43),
+        info = Color(0xFF1E56A0),
+        warn = Color(0xFFB45309),
+        danger = Color(0xFFB91C1C),
+        textMain = Color(0xFF0F172A),
+        textMuted = Color(0xFF526075),
+        isDark = false,
+    ),
+)
 
-val SurfaceContainerLowestLight = Color(0xFFFFFFFF)
-val SurfaceContainerLowLight = Color(0xFFF7F1EE)
-val SurfaceContainerLight = Color(0xFFF1E9E5)
-val SurfaceContainerHighLight = Color(0xFFEBE2DE)
-val SurfaceContainerHighestLight = Color(0xFFE5DBD6)
+val SageMistTheme = ShieldThemePreset(
+    id = "sage-mist",
+    name = "Sage Mist",
+    badge = "Light",
+    group = ThemeGroup.DAYLIGHT,
+    swatchBg = Color(0xFFF1F6F3),
+    swatchAccent = Color(0xFF2D6A4F),
+    colors = buildShieldColors(
+        bgApp = Color(0xFFF1F6F3),
+        bgCard = Color(0xFFE3ECE6),
+        bgElevated = Color(0xFFD5E3DA),
+        bgDock = Color(0xF2E3ECE6),
+        borderSubtle = Color(0xFFC4D6CA),
+        borderStrong = Color(0xFFAFC6B7),
+        accent = Color(0xFF2D6A4F),
+        onAccent = Color(0xFFFFFFFF),
+        ok = Color(0xFF3D7A5D),
+        info = Color(0xFF2B627A),
+        warn = Color(0xFF8C5E35),
+        danger = Color(0xFFA63A3A),
+        textMain = Color(0xFF16261E),
+        textMuted = Color(0xFF4F665B),
+        isDark = false,
+    ),
+)
+
+val allShieldThemes: List<ShieldThemePreset> = listOf(
+    WarmEspressoTheme,
+    AmoledPitchTheme,
+    MidnightSlateTheme,
+    ForestMossTheme,
+    NordicFrostTheme,
+    RoyalPlumTheme,
+    FrostedGlassTheme,
+    NeumorphDarkTheme,
+    NeumorphLightTheme,
+    WarmIvoryTheme,
+    CrispPorcelainTheme,
+    SageMistTheme,
+)
+
+fun findShieldTheme(themeId: String): ShieldThemePreset =
+    allShieldThemes.firstOrNull { it.id == themeId } ?: WarmEspressoTheme

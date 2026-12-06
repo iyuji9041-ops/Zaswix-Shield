@@ -132,5 +132,20 @@
     <string name="net_breakdown_empty">No network history yet. From now on, usage is recorded per network (Wi-Fi name, 4G, 5G) while this app is installed.</string>
     <string name="net_breakdown_permission_hint">Allow location (to read the Wi-Fi name) and phone state (to tell 4G from 5G) for detailed names.</string>
     <string name="net_breakdown_permission_button">Allow</string>
-    <string name="net_breakdown_note">Live byte-exact 4G / 5G / Wi-Fi session tracking via TrafficStats from when Zaswix Shield starts monitoring.</string>
+    <string name="net_breakdown_note">Byte-exact 4G / 5G / Wi-Fi session split from when Zaswix Shield starts monitoring.</string>
+
+    <!-- Theme Studio -->
+    <string name="theme_studio_title">Theme Studio (12 Themes)</string>
+    <string name="theme_studio_subtitle">Dark, Glass, Neumorphic &amp; Daylight palettes</string>
+    <string name="cd_open_theme_studio">Open Theme Studio</string>
+
+    <!-- Day Stepper & Reboot Counters -->
+    <string name="day_yesterday">Yesterday</string>
+    <string name="day_two_days_ago">2 days ago</string>
+    <string name="cd_previous_day">Previous day</string>
+    <string name="cd_next_day">Next day</string>
+    <string name="reboot_totals_title">Since last reboot</string>
+    <string name="reboot_mobile_combined">Mobile (4G + 5G)</string>
+    <string name="reboot_wifi_label">Wi-Fi</string>
+    <string name="reboot_totals_note">Kernel total since last reboot (4G + 5G combined). Above 4G &amp; 5G split tracks usage per interval.</string>
 </resources>

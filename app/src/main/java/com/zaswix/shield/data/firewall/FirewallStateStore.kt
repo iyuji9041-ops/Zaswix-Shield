@@ -77,6 +77,7 @@ data class FirewallPreferences(
     val vpnConflictNoticeDismissed: Boolean = false,
     val vpnConflictNotifShown: Boolean = false,
     val lastUsageWarnDayKey: String = "",
+    val selectedThemeId: String = DEFAULT_THEME_ID,
 ) {
     val dailyQuotaBytes: Long
         get() = dailyQuotaMb.coerceAtLeast(1L) * BYTES_PER_MEGABYTE
@@ -112,6 +113,7 @@ data class FirewallPreferences(
     companion object {
         const val DEFAULT_DAILY_QUOTA_MB = 2048L
         const val BYTES_PER_MEGABYTE = 1024L * 1024L
+        const val DEFAULT_THEME_ID = "warm-espresso"
     }
 }
 
@@ -146,6 +148,7 @@ class FirewallStateStore(context: Context) {
                 vpnConflictNoticeDismissed = prefs[KEY_VPN_NOTICE_DISMISSED] ?: false,
                 vpnConflictNotifShown = prefs[KEY_VPN_NOTIF_SHOWN] ?: false,
                 lastUsageWarnDayKey = prefs[KEY_LAST_USAGE_WARN_DAY] ?: "",
+                selectedThemeId = prefs[KEY_SELECTED_THEME_ID] ?: FirewallPreferences.DEFAULT_THEME_ID,
             )
         }
 
@@ -261,6 +264,12 @@ class FirewallStateStore(context: Context) {
         }
     }
 
+    suspend fun setSelectedThemeId(themeId: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SELECTED_THEME_ID] = themeId
+        }
+    }
+
     private companion object {
         val KEY_BLOCKED_PACKAGES = stringSetPreferencesKey("blocked_packages")
         val KEY_QUOTA_BLOCK_PACKAGES = stringSetPreferencesKey("quota_block_packages")
@@ -274,5 +283,6 @@ class FirewallStateStore(context: Context) {
         val KEY_VPN_NOTICE_DISMISSED = booleanPreferencesKey("vpn_single_slot_notice_dismissed")
         val KEY_VPN_NOTIF_SHOWN = booleanPreferencesKey("vpn_single_slot_notif_shown")
         val KEY_LAST_USAGE_WARN_DAY = stringPreferencesKey("last_usage_access_warn_day_key")
+        val KEY_SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
     }
 }

@@ -13,6 +13,7 @@ import com.zaswix.shield.data.network.CellularGenerationMonitor
 import com.zaswix.shield.data.network.NetUsageRow
 import com.zaswix.shield.data.network.NetworkLabelResolver
 import com.zaswix.shield.data.network.NetworkUsageTracker
+import com.zaswix.shield.data.network.RebootTrafficTotals
 import com.zaswix.shield.data.stats.AppIconCache
 import com.zaswix.shield.data.stats.AppNetworkUsage
 import com.zaswix.shield.data.stats.NetworkStatsRepository
@@ -42,12 +43,15 @@ enum class AppFilterMode {
  */
 data class NetGuardUiState(
     val selectedInterval: UsageInterval = UsageInterval.TODAY,
+    val selectedDayOffset: Int = 0,
     val totalMobile: TrafficBreakdown = TrafficBreakdown(),
     val totalWifi: TrafficBreakdown = TrafficBreakdown(),
     val todayMobileBytes: Long = 0L,
+    val rebootTraffic: RebootTrafficTotals = RebootTrafficTotals(),
     val allApps: List<AppNetworkUsage> = emptyList(),
     val networkBreakdown: List<NetUsageRow> = emptyList(),
     val hasNetworkDetailPermission: Boolean = false,
+    val selectedThemeId: String = FirewallPreferences.DEFAULT_THEME_ID,
     val appFilterMode: AppFilterMode = AppFilterMode.ALL,
     val totalVisibleAppsCount: Int = 0,
     val filteredApps: List<AppNetworkUsage> = emptyList(),
@@ -103,9 +107,11 @@ data class NetGuardUiState(
 
 private data class StatsSlice(
     val selectedInterval: UsageInterval = UsageInterval.TODAY,
+    val selectedDayOffset: Int = 0,
     val totalMobile: TrafficBreakdown = TrafficBreakdown(),
     val totalWifi: TrafficBreakdown = TrafficBreakdown(),
     val todayMobileBytes: Long = 0L,
+    val rebootTraffic: RebootTrafficTotals = RebootTrafficTotals(),
     val allApps: List<AppNetworkUsage> = emptyList(),
     val networkBreakdown: List<NetUsageRow> = emptyList(),
     val isLoading: Boolean = true,
@@ -223,12 +229,15 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
 
         NetGuardUiState(
             selectedInterval = stats.selectedInterval,
+            selectedDayOffset = stats.selectedDayOffset,
             totalMobile = stats.totalMobile,
             totalWifi = stats.totalWifi,
             todayMobileBytes = stats.todayMobileBytes,
+            rebootTraffic = stats.rebootTraffic,
             allApps = stats.allApps,
             networkBreakdown = stats.networkBreakdown,
             hasNetworkDetailPermission = perms.hasNetworkDetailPermission,
+            selectedThemeId = prefs.selectedThemeId,
             appFilterMode = filter.appFilterMode,
             totalVisibleAppsCount = baseVisibleApps.size,
             filteredApps = visibleApps,
@@ -284,33 +293,46 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun refreshStats(interval: UsageInterval = statsSlice.value.selectedInterval) {
+    fun refreshStats(
+        interval: UsageInterval = statsSlice.value.selectedInterval,
+        dayOffset: Int = statsSlice.value.selectedDayOffset,
+    ) {
+        val safeDayOffset = if (interval == UsageInterval.TODAY) {
+            dayOffset.coerceIn(0, UsageInterval.MAX_DAY_OFFSET)
+        } else {
+            0
+        }
         viewModelScope.launch {
             firewallStateStore.clearStaleQuotaBreach(currentLocalDayKey())
             statsSlice.value = statsSlice.value.copy(
                 selectedInterval = interval,
+                selectedDayOffset = safeDayOffset,
                 isLoading = true,
             )
             refreshPermissions()
-            val snapshot = statsRepository.fetchUsageSnapshot(interval)
-            val todayMobile = if (interval == UsageInterval.TODAY) {
+            val snapshot = statsRepository.fetchUsageSnapshot(interval, dayOffset = safeDayOffset)
+            val todayMobile = if (interval == UsageInterval.TODAY && safeDayOffset == 0) {
                 snapshot.totalMobile.totalBytes
             } else {
                 statsRepository.queryTodayMobileBytes()
             }
-            // Per-network (Wi-Fi name / 4G / 5G) split for the same window as the totals above.
-            val (fromMs, toMs) = interval.timeRangeMillis()
-            val networkBreakdown = withContext(Dispatchers.IO) {
+            // Per-network (Wi-Fi name / 4G / 5G) split and since-reboot hardware counters.
+            val (fromMs, toMs) = interval.timeRangeMillis(dayOffset = safeDayOffset)
+            val (networkBreakdown, rebootTraffic) = withContext(Dispatchers.IO) {
                 runCatching {
                     NetworkUsageTracker.onNetworkMaybeChanged(appContext)
-                    NetworkUsageTracker.usageByLabel(appContext, fromMs, toMs)
-                }.getOrDefault(emptyList())
+                    val breakdown = NetworkUsageTracker.usageByLabel(appContext, fromMs, toMs)
+                    val reboot = NetworkUsageTracker.readSinceRebootTotals()
+                    breakdown to reboot
+                }.getOrDefault(emptyList<NetUsageRow>() to RebootTrafficTotals())
             }
             statsSlice.value = StatsSlice(
                 selectedInterval = interval,
+                selectedDayOffset = safeDayOffset,
                 totalMobile = snapshot.totalMobile,
                 totalWifi = snapshot.totalWifi,
                 todayMobileBytes = todayMobile,
+                rebootTraffic = rebootTraffic,
                 allApps = snapshot.apps,
                 networkBreakdown = networkBreakdown,
                 isLoading = false,
@@ -322,8 +344,27 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectInterval(interval: UsageInterval) {
-        if (interval == statsSlice.value.selectedInterval && !statsSlice.value.isLoading) return
-        refreshStats(interval)
+        val targetOffset = if (interval == UsageInterval.TODAY) statsSlice.value.selectedDayOffset else 0
+        if (interval == statsSlice.value.selectedInterval &&
+            targetOffset == statsSlice.value.selectedDayOffset &&
+            !statsSlice.value.isLoading
+        ) return
+        refreshStats(interval, targetOffset)
+    }
+
+    fun selectDayOffset(dayOffset: Int) {
+        val clamped = dayOffset.coerceIn(0, UsageInterval.MAX_DAY_OFFSET)
+        if (statsSlice.value.selectedInterval == UsageInterval.TODAY &&
+            clamped == statsSlice.value.selectedDayOffset &&
+            !statsSlice.value.isLoading
+        ) return
+        refreshStats(UsageInterval.TODAY, clamped)
+    }
+
+    fun setSelectedThemeId(themeId: String) {
+        viewModelScope.launch {
+            firewallStateStore.setSelectedThemeId(themeId)
+        }
     }
 
     fun togglePackageBlocked(packageName: String) {

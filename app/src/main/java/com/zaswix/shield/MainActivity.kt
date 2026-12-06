@@ -13,7 +13,6 @@ import com.zaswix.shield.data.network.NetworkTrackerRegistrar
 import com.zaswix.shield.service.FirewallNotificationHelper
 import com.zaswix.shield.ui.LaunchNotificationAction
 import com.zaswix.shield.ui.NetGuardApp
-import com.zaswix.shield.ui.theme.NetGuardTheme
 
 /**
  * Main entry Activity configuring edge-to-edge rendering and launching the Zaswix Shield Compose UI.
@@ -31,12 +30,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
-            NetGuardTheme(darkTheme = true, dynamicColor = false) {
-                NetGuardApp(
-                    launchAction = pendingLaunchAction,
-                    onConsumeLaunchAction = { pendingLaunchAction = null },
-                )
-            }
+            NetGuardApp(
+                launchAction = pendingLaunchAction,
+                onConsumeLaunchAction = { pendingLaunchAction = null },
+            )
         }
     }
 

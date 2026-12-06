@@ -53,15 +53,7 @@ import com.zaswix.shield.data.stats.AppIconCache
 import com.zaswix.shield.ui.AppFilterMode
 import com.zaswix.shield.ui.NetGuardUiState
 import com.zaswix.shield.ui.components.AppDetailCard
-import com.zaswix.shield.ui.theme.ShieldActivePillBg
-import com.zaswix.shield.ui.theme.ShieldActivePillBorder
-import com.zaswix.shield.ui.theme.ShieldBorder
-import com.zaswix.shield.ui.theme.ShieldElevated
-import com.zaswix.shield.ui.theme.ShieldMuted
-import com.zaswix.shield.ui.theme.ShieldOnPeach
-import com.zaswix.shield.ui.theme.ShieldPeach
-import com.zaswix.shield.ui.theme.ShieldSurface
-import com.zaswix.shield.ui.theme.ShieldText
+import com.zaswix.shield.ui.theme.ShieldTheme
 
 /**
  * Searchable per-application network control screen matching the prototype HTML Apps Manager:
@@ -83,6 +75,7 @@ fun AppsControlScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onNavigateBack)
+    val c = ShieldTheme.colors
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -105,8 +98,8 @@ fun AppsControlScreen(
                         .fillMaxWidth()
                         .height(44.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(ShieldSurface)
-                        .border(1.dp, ShieldBorder, RoundedCornerShape(50))
+                        .background(c.bgCard)
+                        .border(1.dp, c.borderSubtle, RoundedCornerShape(50))
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -114,7 +107,7 @@ fun AppsControlScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = ShieldPeach,
+                        tint = c.accent,
                         modifier = Modifier.size(16.dp),
                     )
                     Box(
@@ -125,7 +118,7 @@ fun AppsControlScreen(
                             Text(
                                 text = stringResource(R.string.apps_search_placeholder),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                                color = ShieldMuted,
+                                color = c.textMuted,
                             )
                         }
                         BasicTextField(
@@ -134,9 +127,9 @@ fun AppsControlScreen(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 12.5.sp,
-                                color = ShieldText,
+                                color = c.textMain,
                             ),
-                            cursorBrush = SolidColor(ShieldPeach),
+                            cursorBrush = SolidColor(c.accent),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("apps_search_field"),
@@ -147,7 +140,7 @@ fun AppsControlScreen(
                             modifier = Modifier
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(ShieldElevated)
+                                .background(c.bgElevated)
                                 .clickable { onSearchQueryChange("") }
                                 .testTag("clear_search_button"),
                             contentAlignment = Alignment.Center,
@@ -155,7 +148,7 @@ fun AppsControlScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_clear_search),
-                                tint = ShieldMuted,
+                                tint = c.textMuted,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -200,7 +193,7 @@ fun AppsControlScreen(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        color = ShieldMuted,
+                        color = c.textMuted,
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }
@@ -239,13 +232,13 @@ fun AppsControlScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Block,
                                 contentDescription = null,
-                                tint = ShieldPeach,
+                                tint = c.accent,
                                 modifier = Modifier.size(14.dp),
                             )
                             Spacer(modifier = Modifier.size(4.dp))
                             Text(
                                 text = stringResource(R.string.apps_block_all_clear),
-                                color = ShieldPeach,
+                                color = c.accent,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             )
                         }
@@ -263,8 +256,8 @@ fun AppsControlScreen(
                     OutlinedCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(28.dp),
-                        colors = CardDefaults.outlinedCardColors(containerColor = ShieldSurface),
-                        border = BorderStroke(1.dp, ShieldBorder),
+                        colors = CardDefaults.outlinedCardColors(containerColor = c.bgCard),
+                        border = BorderStroke(1.dp, c.borderSubtle),
                     ) {
                         Column(
                             modifier = Modifier
@@ -276,7 +269,7 @@ fun AppsControlScreen(
                             Icon(
                                 imageVector = Icons.Rounded.FilterList,
                                 contentDescription = null,
-                                tint = ShieldMuted,
+                                tint = c.textMuted,
                                 modifier = Modifier.size(28.dp),
                             )
                             Text(
@@ -285,12 +278,12 @@ fun AppsControlScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
-                                color = ShieldText,
+                                color = c.textMain,
                             )
                             Text(
                                 text = stringResource(R.string.apps_empty_body),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = ShieldMuted,
+                                color = c.textMuted,
                             )
                         }
                     }
@@ -341,11 +334,12 @@ private fun PrototypeFilterPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     Surface(
         modifier = modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
-        color = if (selected) ShieldPeach else ShieldSurface,
-        border = if (selected) null else BorderStroke(1.dp, ShieldBorder),
+        color = if (selected) c.accent else c.bgCard,
+        border = if (selected) null else BorderStroke(1.dp, c.borderSubtle),
     ) {
         Text(
             text = label,
@@ -353,7 +347,7 @@ private fun PrototypeFilterPill(
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
-            color = if (selected) ShieldOnPeach else ShieldMuted,
+            color = if (selected) c.onAccent else c.textMuted,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
@@ -367,13 +361,14 @@ private fun UtilityChipPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = ShieldTheme.colors
     Surface(
         modifier = modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
-        color = if (selected) ShieldActivePillBg else ShieldSurface,
+        color = if (selected) c.activePillBg else c.bgCard,
         border = BorderStroke(
             1.dp,
-            if (selected) ShieldActivePillBorder else ShieldBorder,
+            if (selected) c.activePillBorder else c.borderSubtle,
         ),
     ) {
         Row(
@@ -384,7 +379,7 @@ private fun UtilityChipPill(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) ShieldPeach else ShieldMuted,
+                tint = if (selected) c.accent else c.textMuted,
                 modifier = Modifier.size(13.dp),
             )
             Text(
@@ -393,7 +388,7 @@ private fun UtilityChipPill(
                     fontSize = 10.5.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                color = if (selected) ShieldPeach else ShieldMuted,
+                color = if (selected) c.accent else c.textMuted,
             )
         }
     }

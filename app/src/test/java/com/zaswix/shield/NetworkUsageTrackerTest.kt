@@ -7,8 +7,10 @@ import com.zaswix.shield.data.network.NetLabel
 import com.zaswix.shield.data.network.NetworkSessionStore
 import com.zaswix.shield.data.network.NetworkUsageTracker
 import com.zaswix.shield.data.network.TrafficCounterSource
+import com.zaswix.shield.data.stats.UsageInterval
 import java.util.Calendar
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,12 +25,15 @@ class NetworkUsageTrackerTest {
     private lateinit var store: NetworkSessionStore
 
     private class FakeCounterSource : TrafficCounterSource {
+        var elapsedMs: Long = 100_000L
         var mobileRx: Long? = 0L
         var mobileTx: Long? = 0L
         var wifiRx: Long? = 0L
         var wifiTx: Long? = 0L
         var historicalMobile: Pair<Long, Long> = 0L to 0L
         var historicalWifi: Pair<Long, Long> = 0L to 0L
+
+        override fun elapsedRealtimeMs(): Long = elapsedMs
 
         override fun readLiveBytes(kind: NetKind): Pair<Long, Long>? = when (kind) {
             NetKind.MOBILE -> if (mobileRx != null && mobileTx != null) mobileRx!! to mobileTx!! else null
@@ -88,6 +93,7 @@ class NetworkUsageTrackerTest {
     @Test
     fun handlesRebootCounterResetAndPreservesCheckpointedBytes() {
         val counters = FakeCounterSource().apply {
+            elapsedMs = 500_000L
             mobileRx = 500_000L
             mobileTx = 100_000L
         }
@@ -95,17 +101,88 @@ class NetworkUsageTrackerTest {
         NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), t0, counters)
 
         // Transfer +300_000 rx, +50_000 tx and checkpoint (e.g. Worker or Shutdown)
+        counters.elapsedMs = 505_000L
         counters.mobileRx = 800_000L
         counters.mobileTx = 150_000L
         NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), t0 + 5_000L, counters)
 
-        // Reboot occurs: kernel counters reset below old baseline, then move +40_000 rx, +10_000 tx
+        // True reboot occurs: elapsedRealtime drops below previous checkpoint, counters reset from 0
+        counters.elapsedMs = 12_000L
         counters.mobileRx = 40_000L
         counters.mobileTx = 10_000L
         val t2 = t0 + 60_000L
 
         val rows = NetworkUsageTracker.usageByLabel(app, store, t0, t2, counters)
         assertEquals(400_000L, rows.single { it.name == "5G" }.totalBytes)
+    }
+
+    @Test
+    fun ignoresNonRebootCounterDipWithoutElapsedReset() {
+        val counters = FakeCounterSource().apply {
+            elapsedMs = 1_000_000L
+            mobileRx = 37_000_000_000L
+            mobileTx = 2_000_000_000L
+        }
+        val t0 = 10_000L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "4G"), t0, counters)
+
+        // Real usage: +5_000_000 rx, +1_000_000 tx
+        counters.elapsedMs = 1_005_000L
+        counters.mobileRx = 37_005_000_000L
+        counters.mobileTx = 2_001_000_000L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "4G"), t0 + 5_000L, counters)
+
+        // Modem / dual-SIM counter dip WITHOUT reboot (elapsedRealtime keeps moving up):
+        // counters temporarily read smaller than baseline (36.5 GB) instead of 37.005 GB.
+        counters.elapsedMs = 1_010_000L
+        counters.mobileRx = 36_500_000_000L
+        counters.mobileTx = 1_900_000_000L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "4G"), t0 + 10_000L, counters)
+
+        // Subsequent real usage after dip must resume cleanly from the rebased 36.5 GB / 1.9 GB baseline
+        counters.elapsedMs = 1_020_000L
+        counters.mobileRx = 36_502_000_000L
+        counters.mobileTx = 1_900_500_000L
+        val t3 = t0 + 20_000L
+
+        val rows = NetworkUsageTracker.usageByLabel(app, store, t0, t3, counters)
+        assertEquals(8_500_000L, rows.single { it.name == "4G" }.totalBytes)
+    }
+
+    @Test
+    fun clearsLegacyV1CorruptedSpikeOnceOnStoreInit() {
+        val rawPrefs = app.getSharedPreferences("shield_net_sessions", Context.MODE_PRIVATE)
+        rawPrefs.edit()
+            .putInt("schema_version", 1)
+            .putString("sessions", """[{"s":1000,"e":2000,"k":"MOBILE","n":"4G","rx":37000000000,"tx":100}]""")
+            .putLong("open_start", 3000L)
+            .putString("open_kind", "MOBILE")
+            .putString("open_name", "4G")
+            .putLong("open_acc_rx", 37_000_000_000L)
+            .commit()
+
+        val migrated = NetworkSessionStore(app)
+        assertTrue(migrated.readSessions().isEmpty())
+        assertEquals(null, migrated.readOpen())
+        assertEquals(2, rawPrefs.getInt("schema_version", 0))
+    }
+
+    @Test
+    fun calculatesTimeRangeForDayOffsetAajKalParso() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 6, 14, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val now = cal.timeInMillis
+        val (todayStart, todayEnd) = UsageInterval.TODAY.timeRangeMillis(nowMillis = now, dayOffset = 0)
+        val (kalStart, kalEnd) = UsageInterval.TODAY.timeRangeMillis(nowMillis = now, dayOffset = 1)
+        val (parsoStart, parsoEnd) = UsageInterval.TODAY.timeRangeMillis(nowMillis = now, dayOffset = 2)
+
+        assertEquals(now, todayEnd)
+        assertEquals(todayStart, kalEnd)
+        assertEquals(kalStart, parsoEnd)
+        assertEquals(24L * 60L * 60L * 1000L, kalEnd - kalStart)
+        assertEquals(24L * 60L * 60L * 1000L, parsoEnd - parsoStart)
     }
 
     @Test

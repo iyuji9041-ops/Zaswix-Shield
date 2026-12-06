@@ -15,8 +15,15 @@ enum class UsageInterval(@StringRes val labelRes: Int) {
 
     /**
      * Returns an inclusive [startMillis, endMillis] window aligned to local midnight.
+     * When [this] is [TODAY], [dayOffset] selects Today (0), Yesterday (1), Day Before (2), etc.
      */
-    fun timeRangeMillis(nowMillis: Long = System.currentTimeMillis()): Pair<Long, Long> {
+    fun timeRangeMillis(
+        nowMillis: Long = System.currentTimeMillis(),
+        dayOffset: Int = 0,
+    ): Pair<Long, Long> {
+        if (this == TODAY) {
+            return timeRangeForDayOffset(dayOffset = dayOffset, nowMillis = nowMillis)
+        }
         val calendar = Calendar.getInstance().apply {
             timeInMillis = nowMillis
             set(Calendar.HOUR_OF_DAY, 0)
@@ -30,6 +37,33 @@ enum class UsageInterval(@StringRes val labelRes: Int) {
             LAST_30_DAYS -> calendar.add(Calendar.DAY_OF_YEAR, -29)
         }
         return calendar.timeInMillis to nowMillis
+    }
+
+    companion object {
+        const val MAX_DAY_OFFSET = 29
+
+        fun timeRangeForDayOffset(
+            dayOffset: Int,
+            nowMillis: Long = System.currentTimeMillis(),
+        ): Pair<Long, Long> {
+            val safeOffset = dayOffset.coerceIn(0, MAX_DAY_OFFSET)
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (safeOffset > 0) add(Calendar.DAY_OF_YEAR, -safeOffset)
+            }
+            val start = cal.timeInMillis
+            val end = if (safeOffset == 0) {
+                nowMillis
+            } else {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                cal.timeInMillis
+            }
+            return start to end
+        }
     }
 }
 
