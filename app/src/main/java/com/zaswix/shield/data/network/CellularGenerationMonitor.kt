@@ -89,6 +89,13 @@ object CellularGenerationMonitor {
         }
 
         override fun onDataConnectionStateChanged(state: Int, networkType: Int) {
+            if (state != android.telephony.TelephonyManager.DATA_CONNECTED ||
+                (networkType != android.telephony.TelephonyManager.NETWORK_TYPE_LTE &&
+                    networkType != 19 && // TelephonyManager.NETWORK_TYPE_LTE_CA
+                    networkType != android.telephony.TelephonyManager.NETWORK_TYPE_NR)
+            ) {
+                overrideNetworkType = 0
+            }
             refresh()
         }
 

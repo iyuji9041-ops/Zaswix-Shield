@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.VpnService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zaswix.shield.R
 import com.zaswix.shield.data.firewall.BlockNetworkMode
 import com.zaswix.shield.data.firewall.FirewallPreferences
 import com.zaswix.shield.data.firewall.FirewallStateStore
@@ -321,7 +322,15 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
             val (networkBreakdown, rebootTraffic) = withContext(Dispatchers.IO) {
                 runCatching {
                     NetworkUsageTracker.onNetworkMaybeChanged(appContext)
-                    val breakdown = NetworkUsageTracker.usageByLabel(appContext, fromMs, toMs)
+                    val rawBreakdown = NetworkUsageTracker.usageByLabel(appContext, fromMs, toMs)
+                    val unattributedLabel = appContext.getString(R.string.net_breakdown_mobile_before_monitor)
+                    val breakdown = NetworkUsageTracker.reconcileWithOsTotals(
+                        rows = rawBreakdown,
+                        osMobileBytes = snapshot.totalMobile.totalBytes,
+                        osWifiBytes = snapshot.totalWifi.totalBytes,
+                        hasUsageAccess = snapshot.hasUsageAccess,
+                        unattributedMobileLabel = unattributedLabel,
+                    )
                     val reboot = NetworkUsageTracker.readSinceRebootTotals()
                     breakdown to reboot
                 }.getOrDefault(emptyList<NetUsageRow>() to RebootTrafficTotals())

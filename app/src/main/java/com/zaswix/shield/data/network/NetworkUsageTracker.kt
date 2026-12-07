@@ -237,6 +237,64 @@ object NetworkUsageTracker {
         }
     }
 
+    /**
+     * Reconciles TrafficStats session splits with OS NetworkStatsManager totals when Usage Access
+     * is granted: caps any transport whose tracked total exceeds OS ground-truth (e.g. modem quirks)
+     * and optionally appends [unattributedMobileLabel] for mobile data used before monitoring ran.
+     */
+    internal fun reconcileWithOsTotals(
+        rows: List<NetUsageRow>,
+        osMobileBytes: Long,
+        osWifiBytes: Long,
+        hasUsageAccess: Boolean,
+        unattributedMobileLabel: String? = "Mobile (Before Monitor)",
+    ): List<NetUsageRow> {
+        if (!hasUsageAccess) return rows
+        val result = ArrayList<NetUsageRow>(rows.size + 1)
+        reconcileKind(
+            kindRows = rows.filter { it.kind == NetKind.MOBILE },
+            osTotal = osMobileBytes.coerceAtLeast(0L),
+            kind = NetKind.MOBILE,
+            unattributedLabel = unattributedMobileLabel,
+            out = result,
+        )
+        reconcileKind(
+            kindRows = rows.filter { it.kind == NetKind.WIFI },
+            osTotal = osWifiBytes.coerceAtLeast(0L),
+            kind = NetKind.WIFI,
+            unattributedLabel = null,
+            out = result,
+        )
+        result.addAll(rows.filter { it.kind == NetKind.OTHER })
+        return result.filter { it.totalBytes > 0L }.sortedByDescending { it.totalBytes }
+    }
+
+    private fun reconcileKind(
+        kindRows: List<NetUsageRow>,
+        osTotal: Long,
+        kind: NetKind,
+        unattributedLabel: String?,
+        out: MutableList<NetUsageRow>,
+    ) {
+        val trackedTotal = kindRows.sumOf { it.totalBytes.coerceAtLeast(0L) }
+        if (trackedTotal > osTotal) {
+            if (osTotal <= 0L || trackedTotal <= 0L) return
+            val scale = osTotal.toDouble() / trackedTotal.toDouble()
+            for (row in kindRows) {
+                val capped = (row.totalBytes.coerceAtLeast(0L).toDouble() * scale).toLong()
+                if (capped > 0L) out.add(row.copy(totalBytes = capped))
+            }
+            return
+        }
+        out.addAll(kindRows)
+        if (!unattributedLabel.isNullOrBlank()) {
+            val gap = osTotal - trackedTotal
+            if (gap >= 1024L) {
+                out.add(NetUsageRow(kind = kind, name = unattributedLabel, totalBytes = gap))
+            }
+        }
+    }
+
     private fun flushOpenDelta(
         app: Context,
         open: NetworkSessionStore.OpenSession,
@@ -260,9 +318,13 @@ object NetworkUsageTracker {
         val rebooted = didRebootSince(open, curElapsed)
         val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
         val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
+        // Keep high-water baseline without reboot so transient modem/SIM counter dips cannot
+        // lower baseRx/baseTx and trigger multi-GB spikes when the counter recovers.
+        val nextBaseRx = if (rebooted) live.first else maxOf(open.baseRx, live.first)
+        val nextBaseTx = if (rebooted) live.second else maxOf(open.baseTx, live.second)
         return open.copy(
-            baseRx = live.first,
-            baseTx = live.second,
+            baseRx = nextBaseRx,
+            baseTx = nextBaseTx,
             accRx = open.accRx + deltaRx,
             accTx = open.accTx + deltaTx,
             lastElapsedMs = curElapsed,
@@ -288,6 +350,8 @@ object NetworkUsageTracker {
             val rebooted = didRebootSince(open, curElapsed)
             val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
             val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
+            val nextBaseRx = if (rebooted) live.first else maxOf(open.baseRx, live.first)
+            val nextBaseTx = if (rebooted) live.second else maxOf(open.baseTx, live.second)
             if (open.accRx > 0L || open.accTx > 0L) {
                 appendClosedSession(
                     store = store,
@@ -306,8 +370,8 @@ object NetworkUsageTracker {
                 startMs = todayMidnight,
                 kind = open.kind,
                 name = open.name,
-                baseRx = live.first,
-                baseTx = live.second,
+                baseRx = nextBaseRx,
+                baseTx = nextBaseTx,
                 accRx = deltaRx,
                 accTx = deltaTx,
                 usesTrafficStats = true,

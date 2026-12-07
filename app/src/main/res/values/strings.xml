@@ -133,6 +133,7 @@
     <string name="net_breakdown_permission_hint">Allow location (to read the Wi-Fi name) and phone state (to tell 4G from 5G) for detailed names.</string>
     <string name="net_breakdown_permission_button">Allow</string>
     <string name="net_breakdown_note">Byte-exact 4G / 5G / Wi-Fi session split from when Zaswix Shield starts monitoring.</string>
+    <string name="net_breakdown_mobile_before_monitor">Mobile (Before Monitor)</string>
 
     <!-- Theme Studio -->
     <string name="theme_studio_title">Theme Studio (12 Themes)</string>

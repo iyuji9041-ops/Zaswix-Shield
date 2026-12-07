@@ -142,7 +142,7 @@ class NetworkSessionStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "shield_net_sessions"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         const val KEY_SCHEMA_VERSION = "schema_version"
         const val KEY_SESSIONS = "sessions"
         const val KEY_OPEN_START = "open_start"

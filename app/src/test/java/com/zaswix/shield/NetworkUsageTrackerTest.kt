@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.zaswix.shield.data.network.NetKind
 import com.zaswix.shield.data.network.NetLabel
+import com.zaswix.shield.data.network.NetUsageRow
 import com.zaswix.shield.data.network.NetworkSessionStore
 import com.zaswix.shield.data.network.NetworkUsageTracker
 import com.zaswix.shield.data.network.TrafficCounterSource
@@ -242,5 +243,72 @@ class NetworkUsageTrackerTest {
 
         val rows = NetworkUsageTracker.usageByLabel(app, store, t0, t0 + 10_000L, counters)
         assertEquals(13_023L, rows.single { it.name == "4G" }.totalBytes)
+    }
+
+    @Test
+    fun nonRebootCounterDipAndRecoveryDoesNotCreateFakeSpike() {
+        val counters = FakeCounterSource().apply {
+            elapsedMs = 1_000_000L
+            mobileRx = 26_000_000_000L
+            mobileTx = 2_000_000_000L
+        }
+        val t0 = 10_000L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), t0, counters)
+
+        // Transient modem/SIM counter dip WITHOUT reboot: must NOT lower baseline to 6 GB.
+        counters.elapsedMs = 1_010_000L
+        counters.mobileRx = 6_000_000_000L
+        counters.mobileTx = 500_000_000L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), t0 + 10_000L, counters)
+
+        // Counter recovers to 26 GB + 100 KB real traffic.
+        counters.elapsedMs = 1_020_000L
+        counters.mobileRx = 26_000_080_000L
+        counters.mobileTx = 2_000_020_000L
+        val t2 = t0 + 20_000L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), t2, counters)
+
+        val rows = NetworkUsageTracker.usageByLabel(app, store, t0, t2, counters)
+        assertEquals(100_000L, rows.single { it.name == "5G" }.totalBytes)
+    }
+
+    @Test
+    fun reconcileWithOsTotalsCapsSpikesAndShowsPreMonitorGap() {
+        val osMobile = 1_750_000_000L
+        // Case 1: tracked mobile exceeds OS ground truth -> scaled down cleanly <= osMobile.
+        val spikedRows = listOf(
+            NetUsageRow(NetKind.MOBILE, "5G", 19_000_000_000L),
+            NetUsageRow(NetKind.MOBILE, "4G", 1_000_000_000L),
+        )
+        val capped = NetworkUsageTracker.reconcileWithOsTotals(
+            rows = spikedRows,
+            osMobileBytes = osMobile,
+            osWifiBytes = 0L,
+            hasUsageAccess = true,
+        )
+        assertTrue(capped.sumOf { it.totalBytes } <= osMobile)
+        assertTrue(capped.single { it.name == "5G" }.totalBytes > capped.single { it.name == "4G" }.totalBytes)
+
+        // Case 2: OS mobile exceeds tracked mobile -> remainder labeled Mobile (Before Monitor).
+        val partialRows = listOf(
+            NetUsageRow(NetKind.MOBILE, "4G", 220_000_000L),
+        )
+        val reconciled = NetworkUsageTracker.reconcileWithOsTotals(
+            rows = partialRows,
+            osMobileBytes = osMobile,
+            osWifiBytes = 0L,
+            hasUsageAccess = true,
+        )
+        assertEquals(220_000_000L, reconciled.single { it.name == "4G" }.totalBytes)
+        assertEquals(1_530_000_000L, reconciled.single { it.name == "Mobile (Before Monitor)" }.totalBytes)
+
+        // Case 3: without Usage Access, tracked rows are kept untouched.
+        val untouched = NetworkUsageTracker.reconcileWithOsTotals(
+            rows = partialRows,
+            osMobileBytes = 0L,
+            osWifiBytes = 0L,
+            hasUsageAccess = false,
+        )
+        assertEquals(partialRows, untouched)
     }
 }
