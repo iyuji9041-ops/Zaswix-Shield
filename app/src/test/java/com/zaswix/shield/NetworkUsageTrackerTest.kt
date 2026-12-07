@@ -165,7 +165,7 @@ class NetworkUsageTrackerTest {
         val migrated = NetworkSessionStore(app)
         assertTrue(migrated.readSessions().isEmpty())
         assertEquals(null, migrated.readOpen())
-        assertEquals(2, rawPrefs.getInt("schema_version", 0))
+        assertEquals(NetworkSessionStore.SCHEMA_VERSION, rawPrefs.getInt("schema_version", 0))
     }
 
     @Test

@@ -225,6 +225,10 @@ object NetworkUsageTracker {
                 accTx = 0L,
                 usesTrafficStats = true,
                 lastElapsedMs = curElapsed,
+                highRx = live.first,
+                highTx = live.second,
+                dipAccRx = 0L,
+                dipAccTx = 0L,
             )
         } else {
             NetworkSessionStore.OpenSession(
@@ -313,21 +317,25 @@ object NetworkUsageTracker {
                 accTx = open.accTx + histTx.coerceAtLeast(0L),
                 usesTrafficStats = true,
                 lastElapsedMs = curElapsed,
+                highRx = live.first,
+                highTx = live.second,
+                dipAccRx = 0L,
+                dipAccTx = 0L,
             )
         }
         val rebooted = didRebootSince(open, curElapsed)
-        val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
-        val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
-        // Keep high-water baseline without reboot so transient modem/SIM counter dips cannot
-        // lower baseRx/baseTx and trigger multi-GB spikes when the counter recovers.
-        val nextBaseRx = if (rebooted) live.first else maxOf(open.baseRx, live.first)
-        val nextBaseTx = if (rebooted) live.second else maxOf(open.baseTx, live.second)
+        val stepRx = advanceCounter(open.baseRx, open.highRx, open.dipAccRx, live.first, rebooted)
+        val stepTx = advanceCounter(open.baseTx, open.highTx, open.dipAccTx, live.second, rebooted)
         return open.copy(
-            baseRx = nextBaseRx,
-            baseTx = nextBaseTx,
-            accRx = open.accRx + deltaRx,
-            accTx = open.accTx + deltaTx,
+            baseRx = stepRx.nextBase,
+            baseTx = stepTx.nextBase,
+            accRx = open.accRx + stepRx.delta,
+            accTx = open.accTx + stepTx.delta,
             lastElapsedMs = curElapsed,
+            highRx = stepRx.nextHigh,
+            highTx = stepTx.nextHigh,
+            dipAccRx = stepRx.nextDipAcc,
+            dipAccTx = stepTx.nextDipAcc,
         )
     }
 
@@ -348,10 +356,8 @@ object NetworkUsageTracker {
         // Split pre-midnight flushed bytes into a closed session so Today's 4G/5G stays clean.
         if (open.usesTrafficStats && live != null) {
             val rebooted = didRebootSince(open, curElapsed)
-            val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
-            val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
-            val nextBaseRx = if (rebooted) live.first else maxOf(open.baseRx, live.first)
-            val nextBaseTx = if (rebooted) live.second else maxOf(open.baseTx, live.second)
+            val stepRx = advanceCounter(open.baseRx, open.highRx, open.dipAccRx, live.first, rebooted)
+            val stepTx = advanceCounter(open.baseTx, open.highTx, open.dipAccTx, live.second, rebooted)
             if (open.accRx > 0L || open.accTx > 0L) {
                 appendClosedSession(
                     store = store,
@@ -370,12 +376,16 @@ object NetworkUsageTracker {
                 startMs = todayMidnight,
                 kind = open.kind,
                 name = open.name,
-                baseRx = nextBaseRx,
-                baseTx = nextBaseTx,
-                accRx = deltaRx,
-                accTx = deltaTx,
+                baseRx = stepRx.nextBase,
+                baseTx = stepTx.nextBase,
+                accRx = stepRx.delta,
+                accTx = stepTx.delta,
                 usesTrafficStats = true,
                 lastElapsedMs = curElapsed,
+                highRx = stepRx.nextHigh,
+                highTx = stepTx.nextHigh,
+                dipAccRx = stepRx.nextDipAcc,
+                dipAccTx = stepTx.nextDipAcc,
             )
         }
 
@@ -411,9 +421,9 @@ object NetworkUsageTracker {
             if (live != null) {
                 val curElapsed = counterSource.elapsedRealtimeMs()
                 val rebooted = didRebootSince(open, curElapsed)
-                val deltaRx = deltaSinceBaseline(open.baseRx, live.first, rebooted)
-                val deltaTx = deltaSinceBaseline(open.baseTx, live.second, rebooted)
-                (open.accRx + deltaRx) to (open.accTx + deltaTx)
+                val stepRx = advanceCounter(open.baseRx, open.highRx, open.dipAccRx, live.first, rebooted)
+                val stepTx = advanceCounter(open.baseTx, open.highTx, open.dipAccTx, live.second, rebooted)
+                (open.accRx + stepRx.delta) to (open.accTx + stepTx.delta)
             } else {
                 open.accRx to open.accTx
             }
@@ -472,18 +482,47 @@ object NetworkUsageTracker {
         curElapsedMs: Long,
     ): Boolean = open.lastElapsedMs >= 0L && curElapsedMs >= 0L && curElapsedMs < open.lastElapsedMs
 
-    private fun deltaSinceBaseline(
+    private data class CounterStep(
+        val delta: Long,
+        val nextBase: Long,
+        val nextHigh: Long,
+        val nextDipAcc: Long,
+    )
+
+    private fun advanceCounter(
         baseline: Long,
+        highWatermark: Long,
+        dipAcc: Long,
         current: Long,
         rebootDetected: Boolean,
-    ): Long {
-        if (current < 0L) return 0L
-        return when {
-            baseline >= 0L && current >= baseline -> current - baseline
-            // Verified reboot via monotonic SystemClock.elapsedRealtime reset -> counters started from 0.
-            rebootDetected -> current
-            // Non-reboot counter dip (e.g. dual-SIM/VoLTE interface swap): never inject cumulative since-boot bytes.
-            else -> 0L
+    ): CounterStep {
+        if (current < 0L) return CounterStep(0L, baseline, highWatermark, dipAcc)
+        if (rebootDetected) {
+            return CounterStep(delta = current, nextBase = current, nextHigh = current, nextDipAcc = 0L)
+        }
+        if (baseline < 0L) {
+            return CounterStep(delta = 0L, nextBase = current, nextHigh = current, nextDipAcc = 0L)
+        }
+        val effectiveHigh = if (highWatermark >= 0L) maxOf(highWatermark, baseline) else baseline
+        if (current < baseline) {
+            // Non-reboot counter dip (e.g. dual-SIM/VoLTE swap): lower base so post-dip usage
+            // can resume cleanly, while keeping effectiveHigh so dip recovery never replays boot bytes.
+            return CounterStep(delta = 0L, nextBase = current, nextHigh = effectiveHigh, nextDipAcc = dipAcc)
+        }
+        if (baseline < effectiveHigh && current >= effectiveHigh) {
+            val netDelta = (current - effectiveHigh - dipAcc).coerceAtLeast(0L)
+            return CounterStep(delta = netDelta, nextBase = current, nextHigh = current, nextDipAcc = 0L)
+        }
+        val delta = current - baseline
+        return if (baseline < effectiveHigh) {
+            CounterStep(
+                delta = delta,
+                nextBase = current,
+                nextHigh = effectiveHigh,
+                nextDipAcc = dipAcc + delta,
+            )
+        } else {
+            CounterStep(delta = delta, nextBase = current, nextHigh = current, nextDipAcc = 0L)
         }
     }
 
