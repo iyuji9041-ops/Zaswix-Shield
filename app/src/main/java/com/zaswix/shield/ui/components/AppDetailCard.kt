@@ -90,7 +90,7 @@ fun AppDetailCard(
     val c = ShieldTheme.colors
     var expanded by rememberSaveable(app.packageName) { mutableStateOf(false) }
     val canExpand = onToggleQuotaBlocked != null || showPackageName
-    val cardShape = if (expanded) RoundedCornerShape(26.dp) else RoundedCornerShape(50)
+    val cardShape = if (expanded) RoundedCornerShape(28.dp) else RoundedCornerShape(24.dp)
 
     val containerColor = if (isBlocked) c.dangerRowBg else c.bgCard
     val borderStroke = if (isBlocked) {

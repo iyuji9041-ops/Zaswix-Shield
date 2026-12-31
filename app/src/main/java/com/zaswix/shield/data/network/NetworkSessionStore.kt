@@ -35,6 +35,14 @@ class NetworkSessionStore(context: Context) {
         val highTx: Long = -1L,
         val dipAccRx: Long = 0L,
         val dipAccTx: Long = 0L,
+        val lastCheckpointMs: Long = startMs,
+    )
+
+    /** Cached TelephonyDisplayInfo override so cold-starts on 5G NSA don't briefly mislabel as 4G. */
+    data class CachedOverride(
+        val overrideType: Int,
+        val subId: Int,
+        val timestampMs: Long,
     )
 
     fun readSessions(): List<NetSession> {
@@ -44,14 +52,21 @@ class NetworkSessionStore(context: Context) {
             val out = ArrayList<NetSession>(array.length())
             for (i in 0 until array.length()) {
                 val o = array.getJSONObject(i)
+                val startMs = o.getLong("s")
+                val endMs = o.getLong("e")
+                val rxBytes = o.getLong("rx")
+                val txBytes = o.getLong("tx")
+                if (startMs < 0L || endMs < startMs || rxBytes < 0L || txBytes < 0L) continue
+                val kind = runCatching { NetKind.valueOf(o.getString("k")) }.getOrNull() ?: continue
+                val name = o.optString("n", "").takeIf { it.isNotBlank() } ?: continue
                 out.add(
                     NetSession(
-                        startMs = o.getLong("s"),
-                        endMs = o.getLong("e"),
-                        kind = NetKind.valueOf(o.getString("k")),
-                        name = o.getString("n"),
-                        rxBytes = o.getLong("rx"),
-                        txBytes = o.getLong("tx"),
+                        startMs = startMs,
+                        endMs = endMs,
+                        kind = kind,
+                        name = name,
+                        rxBytes = rxBytes,
+                        txBytes = txBytes,
                     ),
                 )
             }
@@ -60,19 +75,7 @@ class NetworkSessionStore(context: Context) {
     }
 
     fun writeSessions(sessions: List<NetSession>) {
-        val array = JSONArray()
-        for (s in sessions) {
-            array.put(
-                JSONObject()
-                    .put("s", s.startMs)
-                    .put("e", s.endMs)
-                    .put("k", s.kind.name)
-                    .put("n", s.name)
-                    .put("rx", s.rxBytes)
-                    .put("tx", s.txBytes),
-            )
-        }
-        prefs.edit().putString(KEY_SESSIONS, array.toString()).commit()
+        prefs.edit().putString(KEY_SESSIONS, encodeSessions(sessions)).commit()
     }
 
     fun readOpen(): OpenSession? {
@@ -80,7 +83,7 @@ class NetworkSessionStore(context: Context) {
         if (start < 0L) return null
         val kind = runCatching { NetKind.valueOf(prefs.getString(KEY_OPEN_KIND, "") ?: "") }
             .getOrNull() ?: return null
-        val name = prefs.getString(KEY_OPEN_NAME, null) ?: return null
+        val name = prefs.getString(KEY_OPEN_NAME, null)?.takeIf { it.isNotBlank() } ?: return null
         val baseRx = prefs.getLong(KEY_OPEN_BASE_RX, -1L)
         val baseTx = prefs.getLong(KEY_OPEN_BASE_TX, -1L)
         return OpenSession(
@@ -97,11 +100,61 @@ class NetworkSessionStore(context: Context) {
             highTx = prefs.getLong(KEY_OPEN_HIGH_TX, baseTx),
             dipAccRx = prefs.getLong(KEY_OPEN_DIP_ACC_RX, 0L).coerceAtLeast(0L),
             dipAccTx = prefs.getLong(KEY_OPEN_DIP_ACC_TX, 0L).coerceAtLeast(0L),
+            lastCheckpointMs = prefs.getLong(KEY_OPEN_CHECKPOINT_MS, start).coerceAtLeast(start),
         )
     }
 
     fun writeOpen(open: OpenSession?) {
         val editor = prefs.edit()
+        applyOpen(editor, open)
+        editor.commit()
+    }
+
+    /**
+     * Atomically updates closed [sessions] and the active [open] session in a single commit()
+     * so a process kill between closing one session and opening the next can never double-count.
+     */
+    fun commitClosedAndOpen(sessions: List<NetSession>, open: OpenSession?) {
+        val editor = prefs.edit().putString(KEY_SESSIONS, encodeSessions(sessions))
+        applyOpen(editor, open)
+        editor.commit()
+    }
+
+    fun readCachedOverride(): CachedOverride? {
+        val ts = prefs.getLong(KEY_OVERRIDE_TS, -1L)
+        if (ts < 0L) return null
+        return CachedOverride(
+            overrideType = prefs.getInt(KEY_OVERRIDE_TYPE, 0),
+            subId = prefs.getInt(KEY_OVERRIDE_SUB_ID, -1),
+            timestampMs = ts,
+        )
+    }
+
+    fun writeCachedOverride(overrideType: Int, subId: Int, timestampMs: Long) {
+        prefs.edit()
+            .putInt(KEY_OVERRIDE_TYPE, overrideType)
+            .putInt(KEY_OVERRIDE_SUB_ID, subId)
+            .putLong(KEY_OVERRIDE_TS, timestampMs)
+            .apply()
+    }
+
+    private fun encodeSessions(sessions: List<NetSession>): String {
+        val array = JSONArray()
+        for (s in sessions) {
+            array.put(
+                JSONObject()
+                    .put("s", s.startMs)
+                    .put("e", s.endMs)
+                    .put("k", s.kind.name)
+                    .put("n", s.name)
+                    .put("rx", s.rxBytes.coerceAtLeast(0L))
+                    .put("tx", s.txBytes.coerceAtLeast(0L)),
+            )
+        }
+        return array.toString()
+    }
+
+    private fun applyOpen(editor: android.content.SharedPreferences.Editor, open: OpenSession?) {
         if (open == null) {
             editor.remove(KEY_OPEN_START)
                 .remove(KEY_OPEN_KIND)
@@ -116,22 +169,23 @@ class NetworkSessionStore(context: Context) {
                 .remove(KEY_OPEN_HIGH_TX)
                 .remove(KEY_OPEN_DIP_ACC_RX)
                 .remove(KEY_OPEN_DIP_ACC_TX)
+                .remove(KEY_OPEN_CHECKPOINT_MS)
         } else {
             editor.putLong(KEY_OPEN_START, open.startMs)
                 .putString(KEY_OPEN_KIND, open.kind.name)
                 .putString(KEY_OPEN_NAME, open.name)
                 .putLong(KEY_OPEN_BASE_RX, open.baseRx)
                 .putLong(KEY_OPEN_BASE_TX, open.baseTx)
-                .putLong(KEY_OPEN_ACC_RX, open.accRx)
-                .putLong(KEY_OPEN_ACC_TX, open.accTx)
+                .putLong(KEY_OPEN_ACC_RX, open.accRx.coerceAtLeast(0L))
+                .putLong(KEY_OPEN_ACC_TX, open.accTx.coerceAtLeast(0L))
                 .putBoolean(KEY_OPEN_USES_TS, open.usesTrafficStats)
                 .putLong(KEY_OPEN_ELAPSED, open.lastElapsedMs)
                 .putLong(KEY_OPEN_HIGH_RX, open.highRx)
                 .putLong(KEY_OPEN_HIGH_TX, open.highTx)
-                .putLong(KEY_OPEN_DIP_ACC_RX, open.dipAccRx)
-                .putLong(KEY_OPEN_DIP_ACC_TX, open.dipAccTx)
+                .putLong(KEY_OPEN_DIP_ACC_RX, open.dipAccRx.coerceAtLeast(0L))
+                .putLong(KEY_OPEN_DIP_ACC_TX, open.dipAccTx.coerceAtLeast(0L))
+                .putLong(KEY_OPEN_CHECKPOINT_MS, open.lastCheckpointMs)
         }
-        editor.commit()
     }
 
     /**
@@ -145,19 +199,7 @@ class NetworkSessionStore(context: Context) {
         val editor = prefs.edit().putInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
         if (prefs.contains(KEY_SESSIONS) || prefs.contains(KEY_OPEN_START)) {
             editor.remove(KEY_SESSIONS)
-                .remove(KEY_OPEN_START)
-                .remove(KEY_OPEN_KIND)
-                .remove(KEY_OPEN_NAME)
-                .remove(KEY_OPEN_BASE_RX)
-                .remove(KEY_OPEN_BASE_TX)
-                .remove(KEY_OPEN_ACC_RX)
-                .remove(KEY_OPEN_ACC_TX)
-                .remove(KEY_OPEN_USES_TS)
-                .remove(KEY_OPEN_ELAPSED)
-                .remove(KEY_OPEN_HIGH_RX)
-                .remove(KEY_OPEN_HIGH_TX)
-                .remove(KEY_OPEN_DIP_ACC_RX)
-                .remove(KEY_OPEN_DIP_ACC_TX)
+            applyOpen(editor, null)
         }
         editor.commit()
     }
@@ -180,5 +222,9 @@ class NetworkSessionStore(context: Context) {
         private const val KEY_OPEN_HIGH_TX = "open_high_tx"
         private const val KEY_OPEN_DIP_ACC_RX = "open_dip_acc_rx"
         private const val KEY_OPEN_DIP_ACC_TX = "open_dip_acc_tx"
+        private const val KEY_OPEN_CHECKPOINT_MS = "open_checkpoint_ms"
+        private const val KEY_OVERRIDE_TYPE = "cached_override_type"
+        private const val KEY_OVERRIDE_SUB_ID = "cached_override_sub_id"
+        private const val KEY_OVERRIDE_TS = "cached_override_ts"
     }
 }

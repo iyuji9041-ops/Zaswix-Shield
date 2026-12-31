@@ -125,6 +125,9 @@ fun AppsControlScreen(
                             value = uiState.searchQuery,
                             onValueChange = onSearchQueryChange,
                             singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                            ),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 12.5.sp,
                                 color = c.textMain,
@@ -138,19 +141,26 @@ fun AppsControlScreen(
                     if (uiState.searchQuery.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .background(c.bgElevated)
                                 .clickable { onSearchQueryChange("") }
                                 .testTag("clear_search_button"),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_clear_search),
-                                tint = c.textMuted,
-                                modifier = Modifier.size(14.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(c.bgElevated),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_clear_search),
+                                    tint = c.textMuted,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 }

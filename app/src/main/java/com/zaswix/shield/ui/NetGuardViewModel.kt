@@ -294,6 +294,8 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    private var refreshStatsJob: kotlinx.coroutines.Job? = null
+
     fun refreshStats(
         interval: UsageInterval = statsSlice.value.selectedInterval,
         dayOffset: Int = statsSlice.value.selectedDayOffset,
@@ -303,7 +305,8 @@ class NetGuardViewModel(application: Application) : AndroidViewModel(application
         } else {
             0
         }
-        viewModelScope.launch {
+        refreshStatsJob?.cancel()
+        refreshStatsJob = viewModelScope.launch {
             firewallStateStore.clearStaleQuotaBreach(currentLocalDayKey())
             statsSlice.value = statsSlice.value.copy(
                 selectedInterval = interval,

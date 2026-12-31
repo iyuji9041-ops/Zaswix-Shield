@@ -6,7 +6,9 @@
 -renamesourcefileattribute SourceFile
 
 # WorkManager instantiates workers by class name stored in its database.
--keep class com.zaswix.shield.worker.QuotaCheckWorker { *; }
+-keep class com.zaswix.shield.worker.QuotaCheckWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

@@ -28,6 +28,7 @@ private fun ShieldColors.toMaterialColorScheme(): ColorScheme {
     val solidElevated = bgElevated.compositeOver(bgApp)
     val okContainer = okTint.compositeOver(solidCard)
     val dangerContainer = dangerTint.compositeOver(solidCard)
+    val highestSurface = activePillBg.compositeOver(solidElevated)
     return if (isDark) {
         darkColorScheme(
             primary = accent,
@@ -43,7 +44,7 @@ private fun ShieldColors.toMaterialColorScheme(): ColorScheme {
             tertiaryContainer = okContainer,
             onTertiaryContainer = ok,
             error = danger,
-            onError = onAccent,
+            onError = androidx.compose.ui.graphics.Color(0xFF1F0A0A),
             errorContainer = dangerContainer,
             onErrorContainer = danger,
             background = bgApp,
@@ -56,9 +57,9 @@ private fun ShieldColors.toMaterialColorScheme(): ColorScheme {
             outlineVariant = borderSubtle,
             surfaceContainerLowest = bgApp,
             surfaceContainerLow = bgModal,
-            surfaceContainer = solidElevated,
+            surfaceContainer = solidCard,
             surfaceContainerHigh = solidElevated,
-            surfaceContainerHighest = activePillBg,
+            surfaceContainerHighest = highestSurface,
         )
     } else {
         lightColorScheme(
@@ -75,7 +76,7 @@ private fun ShieldColors.toMaterialColorScheme(): ColorScheme {
             tertiaryContainer = okContainer,
             onTertiaryContainer = ok,
             error = danger,
-            onError = onAccent,
+            onError = androidx.compose.ui.graphics.Color.White,
             errorContainer = dangerContainer,
             onErrorContainer = danger,
             background = bgApp,
@@ -88,9 +89,9 @@ private fun ShieldColors.toMaterialColorScheme(): ColorScheme {
             outlineVariant = borderSubtle,
             surfaceContainerLowest = bgApp,
             surfaceContainerLow = bgModal,
-            surfaceContainer = solidElevated,
+            surfaceContainer = solidCard,
             surfaceContainerHigh = solidElevated,
-            surfaceContainerHighest = activePillBg,
+            surfaceContainerHighest = highestSurface,
         )
     }
 }

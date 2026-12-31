@@ -1130,13 +1130,15 @@ private fun DailyQuotaAndNetworkCard(
                         .border(1.dp, c.borderSubtle, RoundedCornerShape(50))
                         .padding(1.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(animatedProgress.coerceAtLeast(0.02f))
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(progressColor),
-                    )
+                    if (progress > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedProgress.coerceIn(0.02f, 1f))
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(progressColor),
+                        )
+                    }
                 }
 
                 Row(
@@ -1322,12 +1324,14 @@ private fun DailyQuotaAndNetworkCard(
                             tint = c.info,
                             modifier = Modifier.weight(1f),
                         )
-                        RebootCounterPill(
-                            label = stringResource(R.string.reboot_wifi_label),
-                            totalBytes = rebootTraffic.wifiTotalBytes,
-                            tint = c.warn,
-                            modifier = Modifier.weight(1f),
-                        )
+                        if (rebootTraffic.wifiSupported) {
+                            RebootCounterPill(
+                                label = stringResource(R.string.reboot_wifi_label),
+                                totalBytes = rebootTraffic.wifiTotalBytes,
+                                tint = c.warn,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
 
                     Text(

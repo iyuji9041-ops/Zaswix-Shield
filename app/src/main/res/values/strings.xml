@@ -132,7 +132,7 @@
     <string name="net_breakdown_empty">No network history yet. From now on, usage is recorded per network (Wi-Fi name, 4G, 5G) while this app is installed.</string>
     <string name="net_breakdown_permission_hint">Allow location (to read the Wi-Fi name) and phone state (to tell 4G from 5G) for detailed names.</string>
     <string name="net_breakdown_permission_button">Allow</string>
-    <string name="net_breakdown_note">Byte-exact 4G / 5G / Wi-Fi session split from when Zaswix Shield starts monitoring.</string>
+    <string name="net_breakdown_note">4G / 5G split uses live mobile deltas (when active); Wi-Fi uses real OS NetworkStatsManager counters only.</string>
     <string name="net_breakdown_mobile_before_monitor">Mobile (Before Monitor)</string>
 
     <!-- Theme Studio -->
@@ -148,5 +148,5 @@
     <string name="reboot_totals_title">Since last reboot</string>
     <string name="reboot_mobile_combined">Mobile (4G + 5G)</string>
     <string name="reboot_wifi_label">Wi-Fi</string>
-    <string name="reboot_totals_note">Kernel total since last reboot (4G + 5G combined). Above 4G &amp; 5G split tracks usage per interval.</string>
+    <string name="reboot_totals_note">Kernel mobile total since last reboot (4G + 5G combined). Exact Wi-Fi usage is shown in the Wi-Fi card above to avoid counting VPN, hotspot, or IPv6 traffic as Wi-Fi.</string>
 </resources>

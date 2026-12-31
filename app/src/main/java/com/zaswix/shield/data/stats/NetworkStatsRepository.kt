@@ -144,10 +144,10 @@ class NetworkStatsRepository(private val context: Context) {
         var rx = 0L
         var tx = 0L
         val bucket = NetworkStats.Bucket()
+        val subId = resolveSubscriberIdIfNeeded(networkType)
         try {
-            // Passing null subscriberId on Android 10+ aggregates all active SIM profiles
-            // without requiring privileged READ_PRIVILEGED_PHONE_STATE access.
-            val stats = manager.queryDetailsForUid(networkType, null, startMillis, endMillis, uid)
+            @Suppress("DEPRECATION")
+            val stats = manager.queryDetailsForUid(networkType, subId, startMillis, endMillis, uid)
             stats.use { cursor ->
                 while (cursor.hasNextBucket()) {
                     cursor.getNextBucket(bucket)
@@ -238,7 +238,7 @@ class NetworkStatsRepository(private val context: Context) {
 
     @SuppressLint("MissingPermission", "HardwareIds")
     @Suppress("DEPRECATION")
-    private fun resolveSubscriberIdIfNeeded(networkType: Int): String? {
+    internal fun resolveSubscriberIdIfNeeded(networkType: Int): String? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return null
         if (networkType != ConnectivityManager.TYPE_MOBILE) return null
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) !=

@@ -310,5 +310,103 @@ class NetworkUsageTrackerTest {
             hasUsageAccess = false,
         )
         assertEquals(partialRows, untouched)
+
+        // Case 4: OS mobile lagging at 0 must NOT wipe real-time tracked 4G/5G rows.
+        val lagKept = NetworkUsageTracker.reconcileWithOsTotals(
+            rows = partialRows,
+            osMobileBytes = 0L,
+            osWifiBytes = 0L,
+            hasUsageAccess = true,
+        )
+        assertEquals(partialRows, lagKept)
+    }
+
+    @Test
+    fun systemTrafficCounterNeverFakesWifiFromTotalMinusMobile() {
+        assertEquals(
+            null,
+            com.zaswix.shield.data.network.SystemTrafficCounterSource.readLiveBytes(NetKind.WIFI),
+        )
+        val reboot = NetworkUsageTracker.readSinceRebootTotals(
+            object : TrafficCounterSource {
+                override fun elapsedRealtimeMs(): Long = 10_000L
+                override fun readLiveBytes(kind: NetKind): Pair<Long, Long>? =
+                    if (kind == NetKind.MOBILE) 100L to 50L else null
+                override fun readHistoricalBytes(
+                    app: Context,
+                    kind: NetKind,
+                    startMs: Long,
+                    endMs: Long,
+                ): Pair<Long, Long> = 0L to 0L
+            },
+        )
+        assertTrue(reboot.supported)
+        assertEquals(false, reboot.wifiSupported)
+        assertEquals(150L, reboot.mobileTotalBytes)
+    }
+
+    @Test
+    fun storeFiltersCorruptedNegativeSessionsAndCachesOverride() {
+        val rawPrefs = app.getSharedPreferences("shield_net_sessions", Context.MODE_PRIVATE)
+        rawPrefs.edit()
+            .putInt("schema_version", NetworkSessionStore.SCHEMA_VERSION)
+            .putString(
+                "sessions",
+                """[
+                    {"s":1000,"e":2000,"k":"MOBILE","n":"5G","rx":500,"tx":100},
+                    {"s":3000,"e":4000,"k":"MOBILE","n":"5G","rx":-50,"tx":10},
+                    {"s":5000,"e":4000,"k":"MOBILE","n":"4G","rx":10,"tx":10}
+                ]""",
+            )
+            .commit()
+
+        val valid = store.readSessions()
+        assertEquals(1, valid.size)
+        assertEquals(600L, valid.single().totalBytes)
+
+        store.writeCachedOverride(overrideType = 3, subId = 2, timestampMs = 123_456L)
+        val cached = store.readCachedOverride()
+        assertEquals(3, cached?.overrideType)
+        assertEquals(2, cached?.subId)
+        assertEquals(123_456L, cached?.timestampMs)
+    }
+
+    @Test
+    fun splitsLongPreMidnightGapProportionallyInsteadOfDumpingIntoToday() {
+        val counters = FakeCounterSource().apply {
+            mobileRx = 0L
+            mobileTx = 0L
+        }
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, 2026)
+            set(Calendar.MONTH, Calendar.DECEMBER)
+            set(Calendar.DAY_OF_MONTH, 5)
+            set(Calendar.HOUR_OF_DAY, 22)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val tStart = cal.timeInMillis // 22:00 (2h before midnight)
+        val midnight = Calendar.getInstance().apply {
+            timeInMillis = tStart
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val tAfter = midnight + 60L * 60L * 1000L // 01:00 (1h after midnight)
+
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), tStart, counters)
+
+        // 300 MB transferred across 22:00 -> 01:00 (2h yesterday, 1h today) -> ~200 MB yesterday, ~100 MB today
+        counters.mobileRx = 300_000_000L
+        counters.mobileTx = 0L
+        NetworkUsageTracker.updateState(app, store, NetLabel(NetKind.MOBILE, "5G"), tAfter, counters)
+
+        val todayOnly = NetworkUsageTracker.usageByLabel(app, store, midnight, tAfter, counters)
+        val yestOnly = NetworkUsageTracker.usageByLabel(app, store, tStart, midnight, counters)
+        assertEquals(100_000_000L, todayOnly.single { it.name == "5G" }.totalBytes)
+        assertEquals(200_000_000L, yestOnly.single { it.name == "5G" }.totalBytes)
     }
 }

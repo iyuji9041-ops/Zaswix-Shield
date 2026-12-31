@@ -15,6 +15,7 @@ data class RebootTrafficTotals(
     val wifiRxBytes: Long = 0L,
     val wifiTxBytes: Long = 0L,
     val supported: Boolean = false,
+    val wifiSupported: Boolean = false,
 ) {
     val mobileTotalBytes: Long
         get() = mobileRxBytes + mobileTxBytes
@@ -34,23 +35,16 @@ internal object SystemTrafficCounterSource : TrafficCounterSource {
     override fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
 
     override fun readLiveBytes(kind: NetKind): Pair<Long, Long>? {
-        val mobileRx = TrafficStats.getMobileRxBytes()
-        val mobileTx = TrafficStats.getMobileTxBytes()
         return when (kind) {
             NetKind.MOBILE -> {
+                val mobileRx = TrafficStats.getMobileRxBytes()
+                val mobileTx = TrafficStats.getMobileTxBytes()
                 if (mobileRx < 0L || mobileTx < 0L) null else mobileRx to mobileTx
             }
-            NetKind.WIFI -> {
-                val totalRx = TrafficStats.getTotalRxBytes()
-                val totalTx = TrafficStats.getTotalTxBytes()
-                if (totalRx < 0L || totalTx < 0L || mobileRx < 0L || mobileTx < 0L) {
-                    null
-                } else {
-                    (totalRx - mobileRx).coerceAtLeast(0L) to
-                        (totalTx - mobileTx).coerceAtLeast(0L)
-                }
-            }
-            NetKind.OTHER -> null
+            // Android's TrafficStats has no Wi-Fi-only counter: (total - mobile) wrongly includes
+            // VPN tun0 traffic, 5G/IPv6 464XLAT mismatches, hotspot/USB/BT tethering, P2P & loopback.
+            // Return null so Wi-Fi uses real NetworkStatsManager(TYPE_WIFI) accounting only.
+            NetKind.WIFI, NetKind.OTHER -> null
         }
     }
 
@@ -66,11 +60,13 @@ internal object SystemTrafficCounterSource : TrafficCounterSource {
             NetKind.MOBILE -> ConnectivityManager.TYPE_MOBILE
             NetKind.OTHER -> return 0L to 0L
         }
-        if (!NetworkStatsRepository(app).hasUsageStatsPermission()) return 0L to 0L
+        val repo = NetworkStatsRepository(app)
+        if (!repo.hasUsageStatsPermission()) return 0L to 0L
         val manager = app.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
             ?: return 0L to 0L
+        val subId = repo.resolveSubscriberIdIfNeeded(type)
         return try {
-            val bucket = manager.querySummaryForDevice(type, null, startMs, endMs)
+            val bucket = manager.querySummaryForDevice(type, subId, startMs, endMs)
             (bucket?.rxBytes ?: 0L) to (bucket?.txBytes ?: 0L)
         } catch (_: Exception) {
             0L to 0L
@@ -128,13 +124,19 @@ object NetworkUsageTracker {
         if (open != null && current != null &&
             open.kind == current.kind && open.name == current.name
         ) {
-            val rotated = flushAndRollMidnight(app, store, open, now, counterSource)
-            store.writeOpen(rotated)
+            flushAndRollMidnightAtomically(app, store, open, now, counterSource)
             return
         }
 
         if (open != null) {
-            closeSession(app, store, open, now, counterSource)
+            val updatedSessions = buildSessionsWithClosed(app, store, open, now, counterSource)
+            val nextOpen = current?.let { createOpenSession(now, it.kind, it.name, counterSource) }
+            if (updatedSessions != null) {
+                store.commitClosedAndOpen(updatedSessions, nextOpen)
+            } else {
+                store.writeOpen(nextOpen)
+            }
+            return
         }
 
         store.writeOpen(
@@ -155,7 +157,7 @@ object NetworkUsageTracker {
         )
     }
 
-    /** Total Mobile (4G + 5G combined) and Wi-Fi traffic since the device last rebooted. */
+    /** Total Mobile (4G + 5G combined) traffic since the device last rebooted. */
     fun readSinceRebootTotals(): RebootTrafficTotals = readSinceRebootTotals(SystemTrafficCounterSource)
 
     internal fun readSinceRebootTotals(counterSource: TrafficCounterSource): RebootTrafficTotals {
@@ -167,6 +169,7 @@ object NetworkUsageTracker {
             wifiRxBytes = wifi?.first?.coerceAtLeast(0L) ?: 0L,
             wifiTxBytes = wifi?.second?.coerceAtLeast(0L) ?: 0L,
             supported = mobile != null || wifi != null,
+            wifiSupported = wifi != null,
         )
     }
 
@@ -229,6 +232,7 @@ object NetworkUsageTracker {
                 highTx = live.second,
                 dipAccRx = 0L,
                 dipAccTx = 0L,
+                lastCheckpointMs = now,
             )
         } else {
             NetworkSessionStore.OpenSession(
@@ -237,6 +241,7 @@ object NetworkUsageTracker {
                 name = name,
                 usesTrafficStats = false,
                 lastElapsedMs = curElapsed,
+                lastCheckpointMs = now,
             )
         }
     }
@@ -281,8 +286,8 @@ object NetworkUsageTracker {
         out: MutableList<NetUsageRow>,
     ) {
         val trackedTotal = kindRows.sumOf { it.totalBytes.coerceAtLeast(0L) }
-        if (trackedTotal > osTotal) {
-            if (osTotal <= 0L || trackedTotal <= 0L) return
+        // Never wipe real-time TrafficStats rows when OS NetworkStatsManager hasn't flushed yet (osTotal == 0).
+        if (osTotal > 0L && trackedTotal > osTotal && trackedTotal > 0L) {
             val scale = osTotal.toDouble() / trackedTotal.toDouble()
             for (row in kindRows) {
                 val capped = (row.totalBytes.coerceAtLeast(0L).toDouble() * scale).toLong()
@@ -321,6 +326,7 @@ object NetworkUsageTracker {
                 highTx = live.second,
                 dipAccRx = 0L,
                 dipAccTx = 0L,
+                lastCheckpointMs = now,
             )
         }
         val rebooted = didRebootSince(open, curElapsed)
@@ -336,21 +342,23 @@ object NetworkUsageTracker {
             highTx = stepTx.nextHigh,
             dipAccRx = stepRx.nextDipAcc,
             dipAccTx = stepTx.nextDipAcc,
+            lastCheckpointMs = maxOf(open.lastCheckpointMs, now),
         )
     }
 
-    private fun flushAndRollMidnight(
+    private fun flushAndRollMidnightAtomically(
         app: Context,
         store: NetworkSessionStore,
         open: NetworkSessionStore.OpenSession,
         now: Long,
         counterSource: TrafficCounterSource,
-    ): NetworkSessionStore.OpenSession {
+    ) {
         val live = counterSource.readLiveBytes(open.kind)
         val curElapsed = counterSource.elapsedRealtimeMs()
         val todayMidnight = startOfLocalDay(now)
         if (open.startMs >= todayMidnight) {
-            return flushOpenDelta(app, open, now, counterSource)
+            store.writeOpen(flushOpenDelta(app, open, now, counterSource))
+            return
         }
 
         // Split pre-midnight flushed bytes into a closed session so Today's 4G/5G stays clean.
@@ -358,41 +366,66 @@ object NetworkUsageTracker {
             val rebooted = didRebootSince(open, curElapsed)
             val stepRx = advanceCounter(open.baseRx, open.highRx, open.dipAccRx, live.first, rebooted)
             val stepTx = advanceCounter(open.baseTx, open.highTx, open.dipAccTx, live.second, rebooted)
-            if (open.accRx > 0L || open.accTx > 0L) {
-                appendClosedSession(
-                    store = store,
-                    session = NetSession(
-                        startMs = open.startMs,
-                        endMs = todayMidnight,
-                        kind = open.kind,
-                        name = open.name,
-                        rxBytes = open.accRx,
-                        txBytes = open.accTx,
-                    ),
-                    now = now,
-                )
+
+            val preMidnightGap = (todayMidnight - open.lastCheckpointMs).coerceAtLeast(0L)
+            val postMidnightGap = (now - todayMidnight).coerceAtLeast(0L)
+            val totalGap = preMidnightGap + postMidnightGap
+            // If last checkpoint was long before midnight (e.g. phone slept 22:00 -> 00:15),
+            // split the un-checkpointed delta proportionally instead of dumping it all into Today.
+            val (yestDeltaRx, todayDeltaRx, yestDeltaTx, todayDeltaTx) = if (
+                preMidnightGap > 5L * 60L * 1000L && totalGap > 0L
+            ) {
+                val yestRatio = (preMidnightGap.toDouble() / totalGap.toDouble()).coerceIn(0.0, 1.0)
+                val yRx = (stepRx.delta * yestRatio).toLong()
+                val yTx = (stepTx.delta * yestRatio).toLong()
+                listOf(yRx, stepRx.delta - yRx, yTx, stepTx.delta - yTx)
+            } else {
+                listOf(0L, stepRx.delta, 0L, stepTx.delta)
             }
-            return NetworkSessionStore.OpenSession(
+
+            val closedRx = open.accRx + yestDeltaRx
+            val closedTx = open.accTx + yestDeltaTx
+            val nextOpen = NetworkSessionStore.OpenSession(
                 startMs = todayMidnight,
                 kind = open.kind,
                 name = open.name,
                 baseRx = stepRx.nextBase,
                 baseTx = stepTx.nextBase,
-                accRx = stepRx.delta,
-                accTx = stepTx.delta,
+                accRx = todayDeltaRx,
+                accTx = todayDeltaTx,
                 usesTrafficStats = true,
                 lastElapsedMs = curElapsed,
                 highRx = stepRx.nextHigh,
                 highTx = stepTx.nextHigh,
                 dipAccRx = stepRx.nextDipAcc,
                 dipAccTx = stepTx.nextDipAcc,
+                lastCheckpointMs = maxOf(todayMidnight, now),
             )
+            if (closedRx > 0L || closedTx > 0L) {
+                val updated = buildAppendedSessions(
+                    store = store,
+                    session = NetSession(
+                        startMs = open.startMs,
+                        endMs = todayMidnight,
+                        kind = open.kind,
+                        name = open.name,
+                        rxBytes = closedRx,
+                        txBytes = closedTx,
+                    ),
+                    now = now,
+                )
+                store.commitClosedAndOpen(updated, nextOpen)
+            } else {
+                store.writeOpen(nextOpen)
+            }
+            return
         }
 
-        // Legacy fallback when TrafficStats is unsupported.
+        // Fallback when live TrafficStats is unavailable (e.g. Wi-Fi or unsupported device).
         val (histRx, histTx) = counterSource.readHistoricalBytes(app, open.kind, open.startMs, todayMidnight)
+        val nextOpen = createOpenSession(todayMidnight, open.kind, open.name, counterSource)
         if (histRx > 0L || histTx > 0L) {
-            appendClosedSession(
+            val updated = buildAppendedSessions(
                 store = store,
                 session = NetSession(
                     startMs = open.startMs,
@@ -404,8 +437,10 @@ object NetworkUsageTracker {
                 ),
                 now = now,
             )
+            store.commitClosedAndOpen(updated, nextOpen)
+        } else {
+            store.writeOpen(nextOpen)
         }
-        return createOpenSession(todayMidnight, open.kind, open.name, counterSource)
     }
 
     private fun measureOpenBytes(
@@ -440,41 +475,39 @@ object NetworkUsageTracker {
         return (totalRxTx.first * ratio).toLong() to (totalRxTx.second * ratio).toLong()
     }
 
-    private fun closeSession(
+    private fun buildSessionsWithClosed(
         app: Context,
         store: NetworkSessionStore,
         open: NetworkSessionStore.OpenSession,
         endMs: Long,
         counterSource: TrafficCounterSource,
-    ) {
+    ): List<NetSession>? {
         val flushed = flushOpenDelta(app, open, endMs, counterSource)
         val (rx, tx) = if (flushed.usesTrafficStats) {
             flushed.accRx to flushed.accTx
         } else {
-            if (endMs - open.startMs < MIN_SESSION_MS) return
+            if (endMs - open.startMs < MIN_SESSION_MS) return null
             counterSource.readHistoricalBytes(app, open.kind, open.startMs, endMs)
         }
 
-        if (rx + tx <= 0L && endMs - open.startMs < MIN_SESSION_MS) return
-        if (rx + tx <= 0L) return
+        if (rx + tx <= 0L) return null
 
-        appendClosedSession(
+        return buildAppendedSessions(
             store = store,
             session = NetSession(open.startMs, endMs, open.kind, open.name, rx, tx),
             now = endMs,
         )
     }
 
-    private fun appendClosedSession(
+    private fun buildAppendedSessions(
         store: NetworkSessionStore,
         session: NetSession,
         now: Long,
-    ) {
+    ): List<NetSession> {
         val cutoff = now - RETENTION_MS
-        val updated = (store.readSessions() + session)
+        return (store.readSessions() + session)
             .filter { it.endMs >= cutoff }
             .takeLast(MAX_SESSIONS)
-        store.writeSessions(updated)
     }
 
     private fun didRebootSince(

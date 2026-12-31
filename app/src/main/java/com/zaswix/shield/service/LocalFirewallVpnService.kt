@@ -65,7 +65,6 @@ enum class ActiveTransport {
 class LocalFirewallVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val storeWriteMutex = Mutex()
     private lateinit var stateStore: FirewallStateStore
 
     private var connectivityManager: ConnectivityManager? = null
@@ -151,11 +150,15 @@ class LocalFirewallVpnService : VpnService() {
         val cm = connectivityManager ?: return
         if (networkCallback != null) return
 
-        // Seed initial physical transport before callback events arrive.
-        cm.activeNetwork?.let { activeNet ->
-            cm.getNetworkCapabilities(activeNet)?.let { caps ->
-                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
-                    physicalNetworks[activeNet] = caps
+        // Seed ALL physical (non-VPN) internet networks before callback events arrive so a
+        // captive/offline Wi-Fi doesn't hide active mobile data during startup (preventing leaks).
+        @Suppress("DEPRECATION")
+        runCatching { cm.allNetworks }.getOrDefault(emptyArray()).forEach { net ->
+            runCatching { cm.getNetworkCapabilities(net) }.getOrNull()?.let { caps ->
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                ) {
+                    physicalNetworks[net] = caps
                 }
             }
         }
@@ -219,10 +222,22 @@ class LocalFirewallVpnService : VpnService() {
     }
 
     private fun resolveActiveTransport(): ActiveTransport {
-        // Prefer networks Android has VALIDATED as having real internet (same rule as
-        // NetworkLabelResolver). A Wi-Fi that is connected but has no internet must not hide
-        // the mobile data that is actually carrying traffic, otherwise Mobile-only blocking
-        // would wrongly stay paused.
+        // Respect Android's active default network if it is a non-VPN validated physical network.
+        val activeCaps = connectivityManager?.activeNetwork
+            ?.let { runCatching { connectivityManager?.getNetworkCapabilities(it) }.getOrNull() }
+            ?.takeIf {
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+        if (activeCaps != null) {
+            return when {
+                activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> ActiveTransport.WIFI
+                activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> ActiveTransport.MOBILE
+                else -> ActiveTransport.OTHER
+            }
+        }
+
         val all = physicalNetworks.values
         val capsList = all
             .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
@@ -319,10 +334,11 @@ class LocalFirewallVpnService : VpnService() {
         }
         if (midnightResetJob?.isActive == true) return
 
-        // Automatically expire quota-breach blocking at the next local midnight even if
-        // the 15-minute WorkManager job has not yet run.
+        // Automatically checkpoint 4G/5G sessions and expire quota-breach blocking at the next
+        // local midnight even if the 15-minute WorkManager job has not yet run.
         midnightResetJob = serviceScope.launch {
             delay(millisUntilNextLocalMidnight())
+            runCatching { NetworkUsageTracker.checkpoint(applicationContext) }
             stateStore.clearStaleQuotaBreach(currentLocalDayKey())
         }
     }
@@ -350,7 +366,14 @@ class LocalFirewallVpnService : VpnService() {
                     if (repo.hasUsageStatsPermission()) {
                         val prefs = stateStore.state.first()
                         val quotaBytes = prefs.dailyQuotaBytes
-                        val usedBytes = repo.queryTodayMobileBytes()
+                        val osTodayBytes = repo.queryTodayMobileBytes()
+                        val (startMs, endMs) = com.zaswix.shield.data.stats.UsageInterval.TODAY.timeRangeMillis()
+                        val liveTrackedMobile = runCatching {
+                            NetworkUsageTracker.usageByLabel(applicationContext, startMs, endMs)
+                                .filter { it.kind == com.zaswix.shield.data.network.NetKind.MOBILE }
+                                .sumOf { it.totalBytes }
+                        }.getOrDefault(0L)
+                        val usedBytes = maxOf(osTodayBytes, liveTrackedMobile)
 
                         if (usedBytes >= quotaBytes) {
                             val today = currentLocalDayKey()
@@ -424,7 +447,6 @@ class LocalFirewallVpnService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addAddress(TUN_IPV6_ADDRESS, 128)
             .addRoute("::", 0)
-            .addDnsServer(TUN_DNS_SERVER)
             .setBlocking(true)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -543,8 +565,8 @@ class LocalFirewallVpnService : VpnService() {
             showConflictNotice = showConflictNoticeInNotif,
         )
         true
-    } catch (e: Exception) {
-        _vpnError.value = "Unable to run firewall in background: ${e.message ?: "restricted"}"
+    } catch (_: Exception) {
+        _vpnError.value = "Unable to run firewall in the background. Open Zaswix Shield and try again."
         false
     }
 
@@ -598,8 +620,8 @@ class LocalFirewallVpnService : VpnService() {
     }
 
     private fun persistFirewallEnabled(enabled: Boolean) {
-        // Serialize DataStore writes so stopFirewall(false) cannot be overwritten by an older start write.
-        CoroutineScope(Dispatchers.IO).launch {
+        // Shared mutex + scope serialize DataStore writes across rapid service stop/restart cycles.
+        persistScope.launch {
             storeWriteMutex.withLock {
                 if (enabled && isStopping) return@withLock
                 runCatching { stateStore.setFirewallEnabled(enabled) }
@@ -657,10 +679,12 @@ class LocalFirewallVpnService : VpnService() {
         private const val VPN_SESSION_NAME = "Zaswix Shield Local Firewall"
         private const val TUN_IPV4_ADDRESS = "10.0.0.2"
         private const val TUN_IPV6_ADDRESS = "fd00:1:fd00:1:fd00:1:fd00:1"
-        private const val TUN_DNS_SERVER = "1.1.1.1"
         private const val TUN_MTU = 1500
         private const val PACKET_BUFFER_SIZE = 32_768
         private const val NOTIFICATION_THROTTLE_MS = 2_000L
+
+        private val storeWriteMutex = Mutex()
+        private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         // Adaptive quota polling: far (<70% used), mid (70-90%), near (>=90%).
         private const val QUOTA_WATCH_FAR_MS = 5L * 60_000L
@@ -708,7 +732,7 @@ class LocalFirewallVpnService : VpnService() {
                     _vpnError.value = "Cannot start firewall from background. Open Zaswix Shield to start."
                     false
                 } else if (e is IllegalStateException || e is SecurityException) {
-                    _vpnError.value = "Unable to start firewall service: ${e.message ?: "restricted"}"
+                    _vpnError.value = "Unable to start firewall service. Check VPN permission and battery settings."
                     false
                 } else {
                     throw e

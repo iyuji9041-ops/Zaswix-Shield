@@ -29,8 +29,19 @@ object NetworkLabelResolver {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return null
 
-        // Look at ALL physical (non-VPN) networks. While our local firewall VPN is up, the plain
-        // "active network" can be the VPN itself, which would hide the real Wi-Fi/mobile transport.
+        // 1. Prefer Android's actual default network if it is a physical (non-VPN) transport.
+        val activeCaps = cm.activeNetwork
+            ?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() }
+            ?.takeIf {
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            }
+        if (activeCaps != null) {
+            return labelForCapabilities(context, activeCaps)
+        }
+
+        // 2. While our local firewall VPN is active, activeNetwork is the VPN itself; inspect
+        // all physical (non-VPN) internet networks and prefer validated ones.
         @Suppress("DEPRECATION")
         val networks = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
         val candidates = networks
@@ -41,12 +52,10 @@ object NetworkLabelResolver {
             }
         if (candidates.isEmpty()) return null
 
-        // Prefer networks Android has validated as having real internet.
         val preferred = candidates
             .filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
             .ifEmpty { candidates }
 
-        // Android prefers Wi-Fi over cellular when both are connected.
         if (preferred.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }) {
             return NetLabel(NetKind.WIFI, readSsid(context) ?: "Wi-Fi")
         }
@@ -55,6 +64,15 @@ object NetworkLabelResolver {
         }
         return NetLabel(NetKind.OTHER, "Other")
     }
+
+    private fun labelForCapabilities(context: Context, caps: NetworkCapabilities): NetLabel =
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                NetLabel(NetKind.WIFI, readSsid(context) ?: "Wi-Fi")
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                NetLabel(NetKind.MOBILE, mobileGeneration(context))
+            else -> NetLabel(NetKind.OTHER, "Other")
+        }
 
     @Suppress("DEPRECATION")
     private fun readSsid(context: Context): String? {
@@ -71,16 +89,24 @@ object NetworkLabelResolver {
     @SuppressLint("MissingPermission", "InlinedApi")
     private fun mobileGeneration(context: Context): String {
         if (!granted(context, Manifest.permission.READ_PHONE_STATE)) return "Mobile"
-        val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        val base = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
             ?: return "Mobile"
+        // Dual-SIM: query the SIM that actually carries mobile data.
+        val dataSubId = runCatching { android.telephony.SubscriptionManager.getDefaultDataSubscriptionId() }
+            .getOrDefault(android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        val telephony = if (dataSubId != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            runCatching { base.createForSubscriptionId(dataSubId) }.getOrDefault(base)
+        } else {
+            base
+        }
         val type = try {
             telephony.dataNetworkType
         } catch (_: SecurityException) {
             return "Mobile"
         }
         // 5G NSA reports LTE as the data type; the display-info override tells the real story
-        // (3 = NR_NSA, 4 = NR_NSA_MMWAVE, 5 = NR_ADVANCED). Only meaningful on top of LTE.
-        val override = CellularGenerationMonitor.overrideNetworkType
+        // (3 = NR_NSA, 4 = NR_NSA_MMWAVE, 5 = NR_ADVANCED). Use recent cached override on cold start.
+        val override = CellularGenerationMonitor.resolveOverrideNetworkType(context, dataSubId)
         val isNsa5g = (type == 13 || type == 19) && override in 3..5
 
         // Raw TelephonyManager.NETWORK_TYPE_* values are used so this compiles on every API level.

@@ -54,14 +54,14 @@ class QuotaCheckWorker(
 
         // Always clear stale quota breach flags from prior local days on midnight rollover.
         stateStore.clearStaleQuotaBreach(todayKey)
+        val prefs = stateStore.state.first()
 
         if (!statsRepository.hasUsageStatsPermission()) {
             // Quota enforcement is impossible without Usage Access. Tell the user once a day
             // instead of failing silently (only when they actually armed quota auto-block).
-            val early = stateStore.state.first()
-            if (early.autoBlockOnQuotaBreach &&
-                early.quotaBlockPackages.isNotEmpty() &&
-                early.lastUsageWarnDayKey != todayKey
+            if (prefs.autoBlockOnQuotaBreach &&
+                prefs.quotaBlockPackages.isNotEmpty() &&
+                prefs.lastUsageWarnDayKey != todayKey
             ) {
                 FirewallNotificationHelper.showUsageAccessMissingNotification(applicationContext)
                 stateStore.markUsageAccessWarned(todayKey)
@@ -69,7 +69,6 @@ class QuotaCheckWorker(
             return Result.success()
         }
 
-        val prefs = stateStore.state.first()
         val todayMobileBytes = statsRepository.queryTodayMobileBytes()
         val quotaBytes = prefs.dailyQuotaBytes
 
